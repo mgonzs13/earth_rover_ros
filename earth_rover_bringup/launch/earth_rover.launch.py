@@ -58,6 +58,7 @@ def generate_launch_description():
                 package="earth_rover_ros",
                 executable="earth_rover_node",
                 name="earth_rover_node",
+                namespace="earth_rover",
                 parameters=[params],
             )
         ]

@@ -179,8 +179,8 @@ void EarthRoverNode::cmd_vel_callback(
 
   // Create json object
   nlohmann::json json_obj;
-  json_obj["command"] = {{"linear", normalized_linear_x},
-                         {"angular", normalized_angular_z}};
+  json_obj["linear"] = normalized_linear_x;
+  json_obj["angular"] = normalized_angular_z;
 
   std::string message = json_obj.dump();
 
@@ -192,9 +192,9 @@ void EarthRoverNode::cmd_vel_callback(
   options.storeInHistory = false;
 
   uint64_t requestId = 0;
-  RCLCPP_INFO(this->get_logger(), "Publishing cmd_vel: %s", message.c_str());
-  this->rtm_client_->publish("475071", message.c_str(), message.length(),
-                             options, requestId);
+  RCLCPP_DEBUG(this->get_logger(), "Publishing cmd_vel: %s", message.c_str());
+  this->rtm_client_->publish(this->agora_channel_name_.c_str(), message.c_str(),
+                             message.length(), options, requestId);
 }
 
 /**
@@ -251,8 +251,8 @@ void EarthRoverNode::onPublishResult(const uint64_t requestId,
 }
 
 void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
-  // RCLCPP_INFO(this->get_logger(), "receive message from: %s, message: %s",
-  //             event.publisher, event.message);
+  RCLCPP_DEBUG(this->get_logger(), "receive message from: %s, message: %s",
+               event.publisher, event.message);
 
   try {
     nlohmann::json json_obj = nlohmann::json::parse(event.message);
