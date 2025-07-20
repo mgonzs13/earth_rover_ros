@@ -1,0 +1,85 @@
+# Copyright (C) 2025 Miguel Ángel González Santamarta
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+import requests
+from launch import LaunchDescription, LaunchContext
+from launch_ros.actions import Node
+from launch.actions import OpaqueFunction, DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+
+
+def generate_launch_description():
+
+    FRODOBOTS_API_URL = "https://frodobots-web-api.onrender.com/api/v1"
+
+    def retrieve_tokens(headers, bot_slug):
+        data = {"bot_slug": bot_slug}
+        response = requests.post(
+            FRODOBOTS_API_URL + "/sdk/token",
+            headers=headers,
+            json=data,
+            timeout=15,
+        )
+
+        return response.json()
+
+    def run_earth_rover(context: LaunchContext, sdk_api_token, bot_slug):
+        sdk_api_token = context.perform_substitution(sdk_api_token)
+        bot_slug = context.perform_substitution(bot_slug)
+
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {sdk_api_token}",
+        }
+
+        response_data = retrieve_tokens(headers, bot_slug)
+
+        params = {
+            "agora_app_id": str(response_data.get("APP_ID")),
+            "agora_user_id": str(response_data.get("USERID")),
+            "agora_token": str(response_data.get("RTM_TOKEN")),
+            "agora_channel_name": str(response_data.get("CHANNEL_NAME")),
+        }
+
+        return [
+            Node(
+                package="earth_rover_ros",
+                executable="earth_rover_node",
+                name="earth_rover_node",
+                parameters=[params],
+            )
+        ]
+
+    sdk_api_token = LaunchConfiguration("sdk_api_token")
+    sdk_api_token_cmd = DeclareLaunchArgument(
+        "sdk_api_token",
+        default_value="",
+        description="API token for the FrodoBots SDK",
+    )
+
+    bot_slug = LaunchConfiguration("bot_slug")
+    bot_slug_cmd = DeclareLaunchArgument(
+        "bot_slug",
+        default_value="",
+        description="Slug of the bot to control",
+    )
+
+    return LaunchDescription(
+        [
+            sdk_api_token_cmd,
+            bot_slug_cmd,
+            OpaqueFunction(function=run_earth_rover, args=[sdk_api_token, bot_slug]),
+        ]
+    )
