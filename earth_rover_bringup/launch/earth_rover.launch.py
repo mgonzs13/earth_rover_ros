@@ -51,6 +51,7 @@ def generate_launch_description():
             "agora_user_id": str(response_data.get("USERID")),
             "agora_token": str(response_data.get("RTM_TOKEN")),
             "agora_channel_name": str(response_data.get("CHANNEL_NAME")),
+            "agora_bot_uid": str(response_data.get("BOT_UID")),
         }
 
         return [

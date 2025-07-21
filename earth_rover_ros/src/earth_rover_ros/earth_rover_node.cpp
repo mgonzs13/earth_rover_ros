@@ -25,6 +25,7 @@ EarthRoverNode::EarthRoverNode()
   this->declare_parameter<std::string>("agora_user_id", "");
   this->declare_parameter<std::string>("agora_token", "");
   this->declare_parameter<std::string>("agora_channel_name", "");
+  this->declare_parameter<std::string>("agora_bot_uid", "");
 
   this->declare_parameter<float>("lsb_per_gauss", 3000.0);
   this->declare_parameter<float>("max_linear_speed", 1.0);
@@ -42,6 +43,7 @@ EarthRoverNode::on_configure(const rclcpp_lifecycle::State &) {
   this->get_parameter("agora_user_id", this->agora_user_id_);
   this->get_parameter("agora_token", this->agora_token_);
   this->get_parameter("agora_channel_name", this->agora_channel_name_);
+  this->get_parameter("agora_bot_uid", this->agora_bot_uid_);
 
   this->get_parameter("lsb_per_gauss", this->lsb_per_gauss_);
   this->get_parameter("max_linear_speed", this->max_linear_speed_);
@@ -186,14 +188,14 @@ void EarthRoverNode::cmd_vel_callback(
 
   // Publish the command to the RTM channel
   agora::rtm::PublishOptions options;
-  options.channelType = agora::rtm::RTM_CHANNEL_TYPE_MESSAGE;
+  options.channelType = agora::rtm::RTM_CHANNEL_TYPE_USER;
   options.messageType = agora::rtm::RTM_MESSAGE_TYPE_STRING;
   options.customType = nullptr;
   options.storeInHistory = false;
 
   uint64_t requestId = 0;
   RCLCPP_DEBUG(this->get_logger(), "Publishing cmd_vel: %s", message.c_str());
-  this->rtm_client_->publish(this->agora_channel_name_.c_str(), message.c_str(),
+  this->rtm_client_->publish(this->agora_bot_uid_.c_str(), message.c_str(),
                              message.length(), options, requestId);
 }
 

@@ -115,6 +115,7 @@ private:
   std::string agora_user_id_;
   std::string agora_token_;
   std::string agora_channel_name_;
+  std::string agora_bot_uid_;
   agora::rtm::IRtmClient *rtm_client_;
 
   float lsb_per_gauss_;
