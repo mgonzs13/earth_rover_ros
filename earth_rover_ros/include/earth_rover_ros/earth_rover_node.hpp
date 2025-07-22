@@ -16,6 +16,8 @@
 #include <memory>
 #include <string>
 
+#include <nlohmann/json.hpp>
+
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_lifecycle/lifecycle_node.hpp>
 
@@ -27,6 +29,7 @@
 #include <sensor_msgs/msg/magnetic_field.hpp>
 #include <sensor_msgs/msg/nav_sat_fix.hpp>
 #include <std_msgs/msg/float32.hpp>
+#include <std_srvs/srv/set_bool.hpp>
 
 #include "agora_rtm_sdk/IAgoraRtmClient.h"
 
@@ -110,6 +113,9 @@ public:
   void onUnsubscribeResult(const uint64_t requestId, const char *channelName,
                            agora::rtm::RTM_ERROR_CODE errorCode) override;
 
+protected:
+  void send_message_to_peer(nlohmann::json json_obj);
+
 private:
   std::string agora_app_id_;
   std::string agora_user_id_;
@@ -121,6 +127,7 @@ private:
   float lsb_per_gauss_;
   float max_linear_speed_;
   float max_angular_speed_;
+  bool lamp_state_;
 
   rclcpp::Publisher<sensor_msgs::msg::BatteryState>::SharedPtr battery_pub_;
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
@@ -128,8 +135,12 @@ private:
   rclcpp::Publisher<sensor_msgs::msg::NavSatFix>::SharedPtr gps_pub_;
   rclcpp::Publisher<earth_rover_msgs::msg::RPMs>::SharedPtr rpms_pub_;
   rclcpp::Publisher<earth_rover_msgs::msg::Data>::SharedPtr data_pub_;
+  rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr lamp_service_;
 
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub_;
 
   void cmd_vel_callback(const geometry_msgs::msg::Twist::SharedPtr msg);
+  void set_lamp_callback(
+      const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
+      std::shared_ptr<std_srvs::srv::SetBool::Response> response);
 };

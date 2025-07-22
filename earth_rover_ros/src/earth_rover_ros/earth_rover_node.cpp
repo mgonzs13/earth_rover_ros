@@ -13,9 +13,9 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-#include "earth_rover_ros/earth_rover_node.hpp"
 #include <algorithm>
-#include <nlohmann/json.hpp>
+
+#include "earth_rover_ros/earth_rover_node.hpp"
 
 EarthRoverNode::EarthRoverNode()
     : rclcpp_lifecycle::LifecycleNode("earth_rover_node"),
@@ -126,6 +126,12 @@ EarthRoverNode::on_deactivate(const rclcpp_lifecycle::State &) {
   this->data_pub_.reset();
   this->data_pub_ = nullptr;
 
+  this->cmd_vel_sub_.reset();
+  this->cmd_vel_sub_ = nullptr;
+
+  this->lamp_service_.reset();
+  this->lamp_service_ = nullptr;
+
   RCLCPP_INFO(get_logger(), "[%s] Deactivated", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
@@ -185,7 +191,28 @@ void EarthRoverNode::cmd_vel_callback(
   json_obj["angular"] = normalized_angular_z;
 
   std::string message = json_obj.dump();
+  this->send_message_to_peer(json_obj);
+}
 
+void EarthRoverNode::set_lamp_callback(
+    const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
+    std::shared_ptr<std_srvs::srv::SetBool::Response> response) {
+
+  nlohmann::json json_obj;
+  json_obj["linear"] = 0.0;
+  json_obj["angular"] = 0.0;
+  json_obj["lamp"] = request->data ? 1 : 0;
+
+  std::string message = json_obj.dump();
+  this->send_message_to_peer(json_obj);
+
+  response->success = true;
+  response->message = request->data ? "Lamp turned ON" : "Lamp turned OFF";
+  RCLCPP_INFO(this->get_logger(), "Lamp state set to: %s",
+              request->data ? "ON" : "OFF");
+}
+
+void EarthRoverNode::send_message_to_peer(nlohmann::json json_obj) {
   // Publish the command to the RTM channel
   agora::rtm::PublishOptions options;
   options.channelType = agora::rtm::RTM_CHANNEL_TYPE_USER;
@@ -194,9 +221,11 @@ void EarthRoverNode::cmd_vel_callback(
   options.storeInHistory = false;
 
   uint64_t requestId = 0;
-  RCLCPP_DEBUG(this->get_logger(), "Publishing cmd_vel: %s", message.c_str());
-  this->rtm_client_->publish(this->agora_bot_uid_.c_str(), message.c_str(),
-                             message.length(), options, requestId);
+  RCLCPP_INFO(this->get_logger(), "Publishing to RTM: %s",
+              json_obj.dump().c_str());
+  this->rtm_client_->publish(this->agora_bot_uid_.c_str(),
+                             json_obj.dump().c_str(), json_obj.dump().length(),
+                             options, requestId);
 }
 
 /**
@@ -216,6 +245,11 @@ void EarthRoverNode::onLoginResult(const uint64_t requestId,
         "cmd_vel", 10,
         std::bind(&EarthRoverNode::cmd_vel_callback, this,
                   std::placeholders::_1));
+
+    // Create a service to set the lamp state
+    this->lamp_service_ = this->create_service<std_srvs::srv::SetBool>(
+        "set_lamp", std::bind(&EarthRoverNode::set_lamp_callback, this,
+                              std::placeholders::_1, std::placeholders::_2));
 
     // Subscribe to the channel
     this->rtm_client_->subscribe(this->agora_channel_name_.c_str(),
