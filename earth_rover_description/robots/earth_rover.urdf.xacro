@@ -33,14 +33,14 @@
         <visual>
             <origin xyz="0 0 0" rpy="0 0 0"/>
             <geometry>
-                <mesh filename="package://earth_rover_description/meshes/body.stl" scale="0.001 0.001 0.001"/>
+                <mesh filename="package://earth_rover_description/meshes/front_top.dae" scale="0.001 0.001 0.001"/>
             </geometry>
             <material name="gray"/>
         </visual>
         <collision>
             <origin xyz="0 0 0" rpy="0 0 0"/>
             <geometry>
-                <mesh filename="package://earth_rover_description/meshes/body.stl" scale="0.001 0.001 0.001"/>
+                <mesh filename="package://earth_rover_description/meshes/front_top.dae" scale="0.001 0.001 0.001"/>
             </geometry>
         </collision>
         <inertial>
@@ -52,32 +52,7 @@
     <joint name="base_to_body" type="fixed">
         <parent link="base_link"/>
         <child link="body_link"/>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-    </joint>
-    <!-- Camera -->
-    <link name="camera_link">
-        <visual>
-            <origin xyz="0 0 0" rpy="0 0 0"/>
-            <geometry>
-                <mesh filename="package://earth_rover_description/meshes/camera.stl" scale="0.001 0.001 0.001"/>
-            </geometry>
-        </visual>
-        <collision>
-            <origin xyz="0 0 0" rpy="0 0 0"/>
-            <geometry>
-                <mesh filename="package://earth_rover_description/meshes/camera.stl" scale="0.001 0.001 0.001"/>
-            </geometry>
-        </collision>
-        <inertial>
-            <mass value="0.1"/>
-            <origin xyz="0 0 0" rpy="0 0 0"/>
-            <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
-        </inertial>
-    </link>
-    <joint name="camera_joint" type="fixed">
-        <parent link="body_link"/>
-        <child link="camera_link"/>
-        <origin xyz="0.0 0.0 0.08" rpy="0 0 0"/>
+        <origin xyz="0 0 0" rpy="0 0 1.5708"/>
     </joint>
     <!-- Wheel macro -->
     <xacro:macro name="wheel" params="prefix x y">
