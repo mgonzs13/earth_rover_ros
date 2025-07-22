@@ -49,7 +49,8 @@ def generate_launch_description():
         params = {
             "agora_app_id": str(response_data.get("APP_ID")),
             "agora_user_id": str(response_data.get("USERID")),
-            "agora_token": str(response_data.get("RTM_TOKEN")),
+            "agora_rtm_token": str(response_data.get("RTM_TOKEN")),
+            "agora_rtc_token": str(response_data.get("RTC_TOKEN")),
             "agora_channel_name": str(response_data.get("CHANNEL_NAME")),
             "agora_bot_uid": str(response_data.get("BOT_UID")),
         }
@@ -61,7 +62,14 @@ def generate_launch_description():
                 name="earth_rover_node",
                 namespace="earth_rover",
                 parameters=[params],
-            )
+            ),
+            Node(
+                package="earth_rover_ros",
+                executable="earth_rover_media_node",
+                name="earth_rover_media_node",
+                namespace="earth_rover",
+                parameters=[params],
+            ),
         ]
 
     sdk_api_token = LaunchConfiguration("sdk_api_token")

@@ -7,6 +7,7 @@ endif()
 
 include_directories(
   include
+  include/agora_rtc_sdk
 )
 link_directories(${CMAKE_SOURCE_DIR}/lib/)
 
@@ -37,6 +38,25 @@ target_link_libraries(earth_rover_node
 )
 install(TARGETS
   earth_rover_node
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+add_executable(earth_rover_media_node
+  src/earth_rover_ros/earth_rover_media_node.cpp
+  src/earth_rover_media_main.cpp
+)
+target_link_libraries(earth_rover_media_node
+  agora_rtc_sdk
+  rclcpp::rclcpp
+  rclcpp_lifecycle::rclcpp_lifecycle
+  ${std_msgs_TARGETS}
+  ${std_srvs_TARGETS}
+  ${sensor_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
+  ${earth_rover_msgs_TARGETS}
+)
+install(TARGETS
+  earth_rover_media_node
   DESTINATION lib/${PROJECT_NAME}
 )
 

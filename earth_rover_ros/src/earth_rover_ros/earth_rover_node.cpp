@@ -23,7 +23,7 @@ EarthRoverNode::EarthRoverNode()
 
   this->declare_parameter<std::string>("agora_app_id", "");
   this->declare_parameter<std::string>("agora_user_id", "");
-  this->declare_parameter<std::string>("agora_token", "");
+  this->declare_parameter<std::string>("agora_rtm_token", "");
   this->declare_parameter<std::string>("agora_channel_name", "");
   this->declare_parameter<std::string>("agora_bot_uid", "");
 
@@ -37,11 +37,11 @@ EarthRoverNode::EarthRoverNode()
 rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
 EarthRoverNode::on_configure(const rclcpp_lifecycle::State &) {
 
-  RCLCPP_INFO(get_logger(), "[%s] Configuring...", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Configuring...", this->get_name());
 
   this->get_parameter("agora_app_id", this->agora_app_id_);
   this->get_parameter("agora_user_id", this->agora_user_id_);
-  this->get_parameter("agora_token", this->agora_token_);
+  this->get_parameter("agora_rtm_token", this->agora_token_);
   this->get_parameter("agora_channel_name", this->agora_channel_name_);
   this->get_parameter("agora_bot_uid", this->agora_bot_uid_);
 
@@ -49,7 +49,7 @@ EarthRoverNode::on_configure(const rclcpp_lifecycle::State &) {
   this->get_parameter("max_linear_speed", this->max_linear_speed_);
   this->get_parameter("max_angular_speed", this->max_angular_speed_);
 
-  RCLCPP_INFO(get_logger(), "[%s] Configured", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Configured", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
       CallbackReturn::SUCCESS;
@@ -58,7 +58,7 @@ EarthRoverNode::on_configure(const rclcpp_lifecycle::State &) {
 rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
 EarthRoverNode::on_activate(const rclcpp_lifecycle::State &) {
 
-  RCLCPP_INFO(get_logger(), "[%s] Activating...", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Activating...", this->get_name());
 
   agora::rtm::RtmConfig config;
   config.appId = this->agora_app_id_.c_str();
@@ -69,7 +69,8 @@ EarthRoverNode::on_activate(const rclcpp_lifecycle::State &) {
   int errorCode = 0;
   this->rtm_client_ = createAgoraRtmClient(config, errorCode);
   if (!this->rtm_client_ || errorCode != 0) {
-    RCLCPP_ERROR(get_logger(), "[%s] Failed to create RTM client, error: %d",
+    RCLCPP_ERROR(this->get_logger(),
+                 "[%s] Failed to create RTM client, error: %d",
                  this->get_name(), errorCode);
     return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
         CallbackReturn::ERROR;
@@ -92,7 +93,7 @@ EarthRoverNode::on_activate(const rclcpp_lifecycle::State &) {
   this->data_pub_ =
       this->create_publisher<earth_rover_msgs::msg::Data>("data", 10);
 
-  RCLCPP_INFO(get_logger(), "[%s] Activated", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Activated", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
       CallbackReturn::SUCCESS;
@@ -101,7 +102,7 @@ EarthRoverNode::on_activate(const rclcpp_lifecycle::State &) {
 rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
 EarthRoverNode::on_deactivate(const rclcpp_lifecycle::State &) {
 
-  RCLCPP_INFO(get_logger(), "[%s] Deactivating...", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Deactivating...", this->get_name());
 
   uint64_t requestId = 0;
   this->rtm_client_->logout(requestId);
@@ -132,7 +133,7 @@ EarthRoverNode::on_deactivate(const rclcpp_lifecycle::State &) {
   this->lamp_service_.reset();
   this->lamp_service_ = nullptr;
 
-  RCLCPP_INFO(get_logger(), "[%s] Deactivated", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Deactivated", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
       CallbackReturn::SUCCESS;
@@ -141,8 +142,8 @@ EarthRoverNode::on_deactivate(const rclcpp_lifecycle::State &) {
 rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
 EarthRoverNode::on_cleanup(const rclcpp_lifecycle::State &) {
 
-  RCLCPP_INFO(get_logger(), "[%s] Cleaning up...", this->get_name());
-  RCLCPP_INFO(get_logger(), "[%s] Cleaned up", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Cleaning up...", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Cleaned up", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
       CallbackReturn::SUCCESS;
@@ -151,8 +152,8 @@ EarthRoverNode::on_cleanup(const rclcpp_lifecycle::State &) {
 rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
 EarthRoverNode::on_shutdown(const rclcpp_lifecycle::State &) {
 
-  RCLCPP_INFO(get_logger(), "[%s] Shutting down...", this->get_name());
-  RCLCPP_INFO(get_logger(), "[%s] Shutted down", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Shutting down...", this->get_name());
+  RCLCPP_INFO(this->get_logger(), "[%s] Shutted down", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
       CallbackReturn::SUCCESS;
