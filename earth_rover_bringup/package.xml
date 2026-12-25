@@ -10,6 +10,7 @@
   <depend>earth_rover_ros</depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>earth_rover_description</exec_depend>
+  <exec_depend>earth_rover_localization</exec_depend>
   <exec_depend>joint_state_publisher</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

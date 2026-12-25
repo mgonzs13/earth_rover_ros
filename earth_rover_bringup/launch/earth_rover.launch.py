@@ -102,6 +102,16 @@ def generate_launch_description():
             output="screen",
         )
 
+        localization_launch = IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(
+                    get_package_share_directory("earth_rover_localization"),
+                    "launch",
+                    "ekf.launch.py",
+                )
+            )
+        )
+
         return [
             description_launch,
             joint_state_publisher_cmd,
@@ -121,8 +131,10 @@ def generate_launch_description():
                 package="earth_rover_ros",
                 executable="earth_rover_odometry_node",
                 name="earth_rover_odometry_node",
-                remappings=[("odom", "odom")],
+                parameters=[{"publish_tf": False}],
+                remappings=[("odom", "wheel/odom")],
             ),
+            localization_launch,
         ]
 
     sdk_api_token = LaunchConfiguration("sdk_api_token")
