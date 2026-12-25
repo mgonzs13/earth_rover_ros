@@ -25,6 +25,7 @@ find_package(earth_rover_msgs REQUIRED)
 add_executable(earth_rover_node
   src/earth_rover_ros/earth_rover_node.cpp
   src/earth_rover_ros/control_utils.cpp
+  src/earth_rover_ros/telemetry_utils.cpp
   src/earth_rover_main.cpp
 )
 target_link_libraries(earth_rover_node
@@ -79,6 +80,11 @@ if(BUILD_TESTING)
   ament_add_gtest(test_control_utils
     test/test_control_utils.cpp
     src/earth_rover_ros/control_utils.cpp
+  )
+
+  ament_add_gtest(test_telemetry_utils
+    test/test_telemetry_utils.cpp
+    src/earth_rover_ros/telemetry_utils.cpp
   )
 
   find_package(ament_lint_auto REQUIRED)

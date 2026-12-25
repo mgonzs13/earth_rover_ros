@@ -16,10 +16,40 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 #include "earth_rover_ros/control_utils.hpp"
 #include "earth_rover_ros/earth_rover_node.hpp"
+#include "earth_rover_ros/telemetry_utils.hpp"
+
+namespace {
+
+rclcpp::Time sample_stamp_to_ros_time(double timestamp_seconds,
+                                      const rclcpp::Time &fallback) {
+  if (!std::isfinite(timestamp_seconds) || timestamp_seconds <= 0.0) {
+    return fallback;
+  }
+
+  const double whole_seconds = std::floor(timestamp_seconds);
+  const double fractional_seconds = timestamp_seconds - whole_seconds;
+  int64_t seconds = static_cast<int64_t>(whole_seconds);
+  int64_t nanoseconds =
+      static_cast<int64_t>(std::llround(fractional_seconds * 1e9));
+  if (nanoseconds >= 1000000000LL) {
+    nanoseconds -= 1000000000LL;
+    ++seconds;
+  }
+  if (seconds < 0 ||
+      seconds > static_cast<int64_t>(std::numeric_limits<int32_t>::max())) {
+    return fallback;
+  }
+
+  return rclcpp::Time(static_cast<int32_t>(seconds),
+                      static_cast<uint32_t>(nanoseconds), RCL_SYSTEM_TIME);
+}
+
+} // namespace
 
 EarthRoverNode::EarthRoverNode()
     : rclcpp_lifecycle::LifecycleNode("earth_rover_node"),
@@ -564,42 +594,41 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
       }
     }
 
-    // Publish IMU data
+    // Publish all IMU samples in the packet, each with its own timestamp
     if (json_obj.contains("accels") && json_obj.contains("gyros")) {
-      sensor_msgs::msg::Imu imu_msg;
-      imu_msg.header.stamp = stamp;
-      imu_msg.header.frame_id = "imu_link";
-
-      // Assuming accels and gyros are arrays of floats
-      if (json_obj["accels"].is_array() && json_obj["gyros"].is_array() &&
-          !json_obj["accels"].empty() && !json_obj["gyros"].empty()) {
-        const auto &last_acc = json_obj["accels"].back();
-
-        imu_msg.linear_acceleration.x = last_acc[0].get<float>() * GRAVITY;
-        imu_msg.linear_acceleration.y = last_acc[1].get<float>() * GRAVITY;
-        imu_msg.linear_acceleration.z = -last_acc[2].get<float>() * GRAVITY;
-
-        imu_msg.linear_acceleration_covariance = {0.0, 0.0, 0.0, 0.0, 0.0,
-                                                  0.0, 0.0, 0.0, 0.0};
-        imu_msg.linear_acceleration_covariance[0] = 0.1;
-        imu_msg.linear_acceleration_covariance[4] = 0.1;
-        imu_msg.linear_acceleration_covariance[8] = 0.1;
-
-        const auto &last_gyro = json_obj["gyros"].back();
-        imu_msg.angular_velocity.x = last_gyro[0].get<float>() * (M_PI / 180.0);
-        imu_msg.angular_velocity.y = last_gyro[1].get<float>() * (M_PI / 180.0);
-        imu_msg.angular_velocity.z = last_gyro[2].get<float>() * (M_PI / 180.0);
-
-        imu_msg.angular_velocity_covariance = {0.0, 0.0, 0.0, 0.0, 0.0,
-                                               0.0, 0.0, 0.0, 0.0};
-        imu_msg.angular_velocity_covariance[0] = 0.1;
-        imu_msg.angular_velocity_covariance[4] = 0.1;
-        imu_msg.angular_velocity_covariance[8] = 0.1;
-
+      std::vector<earth_rover_ros::ImuSample> imu_samples;
+      if (earth_rover_ros::parse_imu_samples(json_obj, imu_samples)) {
         auto imu_pub =
             this->get_publisher<sensor_msgs::msg::Imu>(this->imu_pub_);
         if (imu_pub) {
-          imu_pub->publish(imu_msg);
+          for (const auto &sample : imu_samples) {
+            sensor_msgs::msg::Imu imu_msg;
+            imu_msg.header.stamp =
+                sample_stamp_to_ros_time(sample.timestamp, stamp);
+            imu_msg.header.frame_id = "imu_link";
+
+            imu_msg.linear_acceleration.x = sample.accel[0] * GRAVITY;
+            imu_msg.linear_acceleration.y = sample.accel[1] * GRAVITY;
+            imu_msg.linear_acceleration.z = -sample.accel[2] * GRAVITY;
+
+            imu_msg.linear_acceleration_covariance = {0.0, 0.0, 0.0, 0.0, 0.0,
+                                                      0.0, 0.0, 0.0, 0.0};
+            imu_msg.linear_acceleration_covariance[0] = 0.1;
+            imu_msg.linear_acceleration_covariance[4] = 0.1;
+            imu_msg.linear_acceleration_covariance[8] = 0.1;
+
+            imu_msg.angular_velocity.x = sample.gyro[0] * (M_PI / 180.0);
+            imu_msg.angular_velocity.y = sample.gyro[1] * (M_PI / 180.0);
+            imu_msg.angular_velocity.z = sample.gyro[2] * (M_PI / 180.0);
+
+            imu_msg.angular_velocity_covariance = {0.0, 0.0, 0.0, 0.0, 0.0,
+                                                   0.0, 0.0, 0.0, 0.0};
+            imu_msg.angular_velocity_covariance[0] = 0.1;
+            imu_msg.angular_velocity_covariance[4] = 0.1;
+            imu_msg.angular_velocity_covariance[8] = 0.1;
+
+            imu_pub->publish(imu_msg);
+          }
         }
       }
     }
@@ -652,32 +681,22 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
       }
     }
 
-    // Publish RPMs
-    if (json_obj.contains("rpms") && json_obj["rpms"].is_array() &&
-        !json_obj["rpms"].empty()) {
-      earth_rover_msgs::msg::RPMs rpms_msg;
-      rpms_msg.header.stamp = stamp;
-      rpms_msg.header.frame_id = "base_link";
-
-      const auto &last_rpm = json_obj["rpms"].back();
-
-      if (last_rpm.is_array()) {
-        for (const auto &rpm : last_rpm) {
-          if (!rpm.is_number()) {
-            continue;
+    // Publish all RPM samples in the packet, each with its own timestamp
+    if (json_obj.contains("rpms")) {
+      std::vector<earth_rover_ros::RpmSample> rpm_samples;
+      if (earth_rover_ros::parse_rpm_samples(json_obj["rpms"], rpm_samples)) {
+        auto rpms_pub =
+            this->get_publisher<earth_rover_msgs::msg::RPMs>(this->rpms_pub_);
+        if (rpms_pub) {
+          for (const auto &sample : rpm_samples) {
+            earth_rover_msgs::msg::RPMs rpms_msg;
+            rpms_msg.header.stamp =
+                sample_stamp_to_ros_time(sample.timestamp, stamp);
+            rpms_msg.header.frame_id = "base_link";
+            rpms_msg.rpms = sample.rpms;
+            rpms_pub->publish(rpms_msg);
           }
-          float value = rpm.get<float>();
-          // The last entry of each RPM record is a unix timestamp.
-          if (value > 1e8f) {
-            continue;
-          }
-          rpms_msg.rpms.push_back(value);
         }
-      }
-      auto rpms_pub =
-          this->get_publisher<earth_rover_msgs::msg::RPMs>(this->rpms_pub_);
-      if (rpms_pub) {
-        rpms_pub->publish(rpms_msg);
       }
     }
 
