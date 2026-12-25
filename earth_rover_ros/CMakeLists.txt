@@ -19,6 +19,8 @@ find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(tf2_ros REQUIRED)
 find_package(earth_rover_msgs REQUIRED)
 
 # nodes
@@ -63,6 +65,23 @@ install(TARGETS
   DESTINATION lib/${PROJECT_NAME}
 )
 
+add_executable(earth_rover_odometry_node
+  src/earth_rover_ros/earth_rover_odometry_node.cpp
+  src/earth_rover_ros/odometry_utils.cpp
+  src/earth_rover_odometry_main.cpp
+)
+target_link_libraries(earth_rover_odometry_node
+  rclcpp::rclcpp
+  ${nav_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
+  ${earth_rover_msgs_TARGETS}
+  tf2_ros::tf2_ros
+)
+install(TARGETS
+  earth_rover_odometry_node
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 install(DIRECTORY lib/
   DESTINATION lib/
 )
@@ -86,6 +105,26 @@ if(BUILD_TESTING)
     test/test_telemetry_utils.cpp
     src/earth_rover_ros/telemetry_utils.cpp
   )
+
+  ament_add_gtest(test_odometry_utils
+    test/test_odometry_utils.cpp
+    src/earth_rover_ros/odometry_utils.cpp
+  )
+
+  ament_add_gtest(test_earth_rover_odometry_node
+    test/test_earth_rover_odometry_node.cpp
+    src/earth_rover_ros/earth_rover_odometry_node.cpp
+    src/earth_rover_ros/odometry_utils.cpp
+  )
+  if(TARGET test_earth_rover_odometry_node)
+    target_link_libraries(test_earth_rover_odometry_node
+      rclcpp::rclcpp
+      ${nav_msgs_TARGETS}
+      ${geometry_msgs_TARGETS}
+      ${earth_rover_msgs_TARGETS}
+      tf2_ros::tf2_ros
+    )
+  endif()
 
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights

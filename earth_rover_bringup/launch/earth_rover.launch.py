@@ -52,9 +52,7 @@ def generate_launch_description():
             "CHANNEL_NAME",
             "BOT_UID",
         )
-        missing_fields = [
-            field for field in required_fields if not payload.get(field)
-        ]
+        missing_fields = [field for field in required_fields if not payload.get(field)]
         if missing_fields:
             raise RuntimeError(
                 "FrodoBots token API response is missing required fields: "
@@ -111,15 +109,19 @@ def generate_launch_description():
                 package="earth_rover_ros",
                 executable="earth_rover_node",
                 name="earth_rover_node",
-                namespace="earth_rover",
                 parameters=[params],
             ),
             Node(
                 package="earth_rover_ros",
                 executable="earth_rover_media_node",
                 name="earth_rover_media_node",
-                namespace="earth_rover",
                 parameters=[params],
+            ),
+            Node(
+                package="earth_rover_ros",
+                executable="earth_rover_odometry_node",
+                name="earth_rover_odometry_node",
+                remappings=[("odom", "odom")],
             ),
         ]
 
