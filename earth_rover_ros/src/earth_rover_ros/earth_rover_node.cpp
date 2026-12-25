@@ -14,8 +14,11 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <limits>
 
+#include "earth_rover_ros/control_utils.hpp"
 #include "earth_rover_ros/earth_rover_node.hpp"
 
 EarthRoverNode::EarthRoverNode()
@@ -31,6 +34,7 @@ EarthRoverNode::EarthRoverNode()
   this->declare_parameter<float>("lsb_per_gauss", 3000.0);
   this->declare_parameter<float>("max_linear_speed", 1.0);
   this->declare_parameter<float>("max_angular_speed", 1.57);
+  this->declare_parameter<double>("cmd_vel_timeout", 0.5);
 
   RCLCPP_INFO(this->get_logger(), "Earth Rover Node has been initialized.");
 }
@@ -49,6 +53,42 @@ EarthRoverNode::on_configure(const rclcpp_lifecycle::State &) {
   this->get_parameter("lsb_per_gauss", this->lsb_per_gauss_);
   this->get_parameter("max_linear_speed", this->max_linear_speed_);
   this->get_parameter("max_angular_speed", this->max_angular_speed_);
+  this->get_parameter("cmd_vel_timeout", this->cmd_vel_timeout_);
+
+  if (this->agora_app_id_.empty() || this->agora_user_id_.empty() ||
+      this->agora_token_.empty() || this->agora_channel_name_.empty() ||
+      this->agora_bot_uid_.empty()) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "Missing required Agora parameters (app id, user id, token, "
+                 "channel name or bot uid)");
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+
+  if (!std::isfinite(this->max_linear_speed_) ||
+      this->max_linear_speed_ <= 0.0f ||
+      !std::isfinite(this->max_angular_speed_) ||
+      this->max_angular_speed_ <= 0.0f) {
+    RCLCPP_ERROR(
+        this->get_logger(),
+        "max_linear_speed and max_angular_speed must be positive numbers");
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+
+  if (!std::isfinite(this->cmd_vel_timeout_) || this->cmd_vel_timeout_ < 0.0) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "cmd_vel_timeout must be non-negative (0 disables the "
+                 "watchdog)");
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+
+  if (!std::isfinite(this->lsb_per_gauss_) || this->lsb_per_gauss_ <= 0.0f) {
+    RCLCPP_ERROR(this->get_logger(), "lsb_per_gauss must be a positive number");
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
 
   RCLCPP_INFO(this->get_logger(), "[%s] Configured", this->get_name());
 
@@ -68,8 +108,8 @@ EarthRoverNode::on_activate(const rclcpp_lifecycle::State &) {
 
   // Create an IRtmClient instance
   int errorCode = 0;
-  this->rtm_client_ = createAgoraRtmClient(config, errorCode);
-  if (!this->rtm_client_ || errorCode != 0) {
+  agora::rtm::IRtmClient *client = createAgoraRtmClient(config, errorCode);
+  if (!client || errorCode != 0) {
     RCLCPP_ERROR(this->get_logger(),
                  "[%s] Failed to create RTM client, error: %d",
                  this->get_name(), errorCode);
@@ -77,22 +117,92 @@ EarthRoverNode::on_activate(const rclcpp_lifecycle::State &) {
         CallbackReturn::ERROR;
   }
 
-  // Login to the RTM service
-  uint64_t requestId = 0;
-  this->rtm_client_->login(this->agora_token_.c_str(), requestId);
+  {
+    std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+    this->rtm_client_ = client;
+    this->login_complete_ = false;
+    this->login_ok_ = false;
+    this->logout_complete_ = false;
+    this->logged_in_ = false;
+    this->rtm_connected_ = false;
+  }
 
-  // Create a publishers
-  this->battery_pub_ =
-      this->create_publisher<sensor_msgs::msg::BatteryState>("battery", 10);
-  this->imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("imu", 10);
-  this->mag_pub_ =
-      this->create_publisher<sensor_msgs::msg::MagneticField>("mag", 10);
-  this->gps_pub_ =
-      this->create_publisher<sensor_msgs::msg::NavSatFix>("gps", 10);
-  this->rpms_pub_ =
-      this->create_publisher<earth_rover_msgs::msg::RPMs>("rpms", 10);
-  this->data_pub_ =
-      this->create_publisher<earth_rover_msgs::msg::Data>("data", 10);
+  // Login to the RTM service and wait for the result so activation fails
+  // clearly instead of leaving the node active without a connection.
+  uint64_t requestId = 0;
+  client->login(this->agora_token_.c_str(), requestId);
+
+  bool login_ok = false;
+  {
+    std::unique_lock<std::mutex> lock(this->rtm_mutex_);
+    const bool completed =
+        this->rtm_state_cv_.wait_for(lock, std::chrono::seconds(10),
+                                     [this] { return this->login_complete_; });
+    login_ok = completed && this->login_ok_;
+  }
+
+  if (!login_ok) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "[%s] Agora RTM login failed, deactivation required",
+                 this->get_name());
+    agora::rtm::IRtmClient *failed_client = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+      failed_client = this->rtm_client_;
+      this->rtm_client_ = nullptr;
+      this->login_complete_ = false;
+      this->login_ok_ = false;
+      this->logged_in_ = false;
+      this->rtm_connected_ = false;
+    }
+    if (failed_client != nullptr) {
+      failed_client->release();
+    }
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+
+  // Create telemetry publishers
+  {
+    std::lock_guard<std::mutex> lock(this->publisher_mutex_);
+    this->battery_pub_ =
+        this->create_publisher<sensor_msgs::msg::BatteryState>("battery", 10);
+    this->imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("imu", 10);
+    this->mag_pub_ =
+        this->create_publisher<sensor_msgs::msg::MagneticField>("mag", 10);
+    this->gps_pub_ =
+        this->create_publisher<sensor_msgs::msg::NavSatFix>("gps", 10);
+    this->rpms_pub_ =
+        this->create_publisher<earth_rover_msgs::msg::RPMs>("rpms", 10);
+    this->data_pub_ =
+        this->create_publisher<earth_rover_msgs::msg::Data>("data", 10);
+  }
+
+  // Create control subscription and service in on_activate so they exist
+  // independently of the Agora login callback thread.
+  this->cmd_vel_sub_ = this->create_subscription<geometry_msgs::msg::Twist>(
+      "cmd_vel", 10,
+      std::bind(&EarthRoverNode::cmd_vel_callback, this,
+                std::placeholders::_1));
+
+  this->lamp_service_ = this->create_service<std_srvs::srv::SetBool>(
+      "set_lamp", std::bind(&EarthRoverNode::set_lamp_callback, this,
+                            std::placeholders::_1, std::placeholders::_2));
+
+  {
+    std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+    if (this->rtm_client_ != nullptr) {
+      uint64_t subscribeId = 0;
+      this->rtm_client_->subscribe(this->agora_channel_name_.c_str(),
+                                   agora::rtm::SubscribeOptions(), subscribeId);
+    }
+  }
+
+  if (this->cmd_vel_timeout_ > 0.0) {
+    this->watchdog_timer_ = this->create_wall_timer(
+        std::chrono::milliseconds(50),
+        std::bind(&EarthRoverNode::watchdog_timer_callback, this));
+  }
 
   RCLCPP_INFO(this->get_logger(), "[%s] Activated", this->get_name());
 
@@ -105,34 +215,7 @@ EarthRoverNode::on_deactivate(const rclcpp_lifecycle::State &) {
 
   RCLCPP_INFO(this->get_logger(), "[%s] Deactivating...", this->get_name());
 
-  uint64_t requestId = 0;
-  this->rtm_client_->logout(requestId);
-  this->rtm_client_->release();
-  this->rtm_client_ = nullptr;
-
-  this->battery_pub_.reset();
-  this->battery_pub_ = nullptr;
-
-  this->imu_pub_.reset();
-  this->imu_pub_ = nullptr;
-
-  this->mag_pub_.reset();
-  this->mag_pub_ = nullptr;
-
-  this->gps_pub_.reset();
-  this->gps_pub_ = nullptr;
-
-  this->rpms_pub_.reset();
-  this->rpms_pub_ = nullptr;
-
-  this->data_pub_.reset();
-  this->data_pub_ = nullptr;
-
-  this->cmd_vel_sub_.reset();
-  this->cmd_vel_sub_ = nullptr;
-
-  this->lamp_service_.reset();
-  this->lamp_service_ = nullptr;
+  this->cleanup_resources(true);
 
   RCLCPP_INFO(this->get_logger(), "[%s] Deactivated", this->get_name());
 
@@ -144,6 +227,7 @@ rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
 EarthRoverNode::on_cleanup(const rclcpp_lifecycle::State &) {
 
   RCLCPP_INFO(this->get_logger(), "[%s] Cleaning up...", this->get_name());
+  this->cleanup_resources(false);
   RCLCPP_INFO(this->get_logger(), "[%s] Cleaned up", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
@@ -154,59 +238,132 @@ rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
 EarthRoverNode::on_shutdown(const rclcpp_lifecycle::State &) {
 
   RCLCPP_INFO(this->get_logger(), "[%s] Shutting down...", this->get_name());
+  this->cleanup_resources(true);
   RCLCPP_INFO(this->get_logger(), "[%s] Shutted down", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
       CallbackReturn::SUCCESS;
 }
 
-void EarthRoverNode::cmd_vel_callback(
-    const geometry_msgs::msg::Twist::SharedPtr msg) {
-  // Clamp the linear and angular speeds
-  float linear_x =
-      std::clamp(static_cast<float>(msg->linear.x), -this->max_linear_speed_,
-                 this->max_linear_speed_);
-  float angular_z =
-      std::clamp(static_cast<float>(msg->angular.z), -this->max_angular_speed_,
-                 this->max_angular_speed_);
-
-  // Normalize the speeds between -1 and 1
-  float normalized_linear_x = linear_x / this->max_linear_speed_;
-  float normalized_angular_z = angular_z / this->max_angular_speed_;
-
-  // Normalize diagonal speed
-  if (normalized_angular_z != 0 && normalized_angular_z != 0) {
-
-    float factor = std::sqrt(normalized_linear_x * normalized_linear_x +
-                             normalized_angular_z * normalized_angular_z);
-    if (factor > 1.0) {
-      factor = 1.0 / factor;
-    }
-
-    normalized_angular_z *= factor;
-    normalized_angular_z *= factor;
+void EarthRoverNode::cleanup_resources(bool send_stop) {
+  if (this->watchdog_timer_) {
+    this->watchdog_timer_->cancel();
+    this->watchdog_timer_.reset();
   }
 
-  // Create json object
-  nlohmann::json json_obj;
-  json_obj["linear"] = normalized_linear_x;
-  json_obj["angular"] = normalized_angular_z;
+  if (send_stop) {
+    bool has_client = false;
+    {
+      std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+      has_client = this->rtm_client_ != nullptr;
+    }
+    if (has_client) {
+      this->send_stop_command();
+    }
+  }
 
-  std::string message = json_obj.dump();
-  this->send_message_to_peer(json_obj);
+  agora::rtm::IRtmClient *client = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+    client = this->rtm_client_;
+    this->rtm_client_ = nullptr;
+    this->login_complete_ = false;
+    this->login_ok_ = false;
+    this->logout_complete_ = false;
+    this->logged_in_ = false;
+    this->rtm_connected_ = false;
+  }
+
+  if (client != nullptr) {
+    uint64_t requestId = 0;
+    if (!this->agora_channel_name_.empty()) {
+      client->unsubscribe(this->agora_channel_name_.c_str(), requestId);
+    }
+    requestId = 0;
+    client->logout(requestId);
+    {
+      std::unique_lock<std::mutex> lock(this->rtm_mutex_);
+      if (!this->rtm_state_cv_.wait_for(lock, std::chrono::seconds(2), [this] {
+            return this->logout_complete_;
+          })) {
+        RCLCPP_WARN(this->get_logger(),
+                    "[%s] Timed out waiting for Agora RTM logout",
+                    this->get_name());
+      }
+    }
+    client->release();
+  }
+
+  this->cmd_vel_sub_.reset();
+  this->lamp_service_.reset();
+
+  {
+    std::lock_guard<std::mutex> lock(this->publisher_mutex_);
+    this->battery_pub_.reset();
+    this->imu_pub_.reset();
+    this->mag_pub_.reset();
+    this->gps_pub_.reset();
+    this->rpms_pub_.reset();
+    this->data_pub_.reset();
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(this->command_mutex_);
+    this->last_linear_cmd_ = 0.0f;
+    this->last_angular_cmd_ = 0.0f;
+    this->watchdog_armed_ = false;
+    this->last_cmd_time_ = std::chrono::steady_clock::time_point{};
+  }
+}
+
+void EarthRoverNode::cmd_vel_callback(
+    const geometry_msgs::msg::Twist::SharedPtr msg) {
+  float normalized_linear = 0.0f;
+  float normalized_angular = 0.0f;
+  if (!earth_rover_ros::normalize_twist(
+          msg->linear.x, msg->angular.z, this->max_linear_speed_,
+          this->max_angular_speed_, normalized_linear, normalized_angular)) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                         "Ignoring invalid cmd_vel command");
+    return;
+  }
+
+  nlohmann::json json_obj;
+  json_obj["linear"] = normalized_linear;
+  json_obj["angular"] = normalized_angular;
+
+  if (!this->send_message_to_peer(json_obj)) {
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(this->command_mutex_);
+  this->last_linear_cmd_ = normalized_linear;
+  this->last_angular_cmd_ = normalized_angular;
+  this->last_cmd_time_ = std::chrono::steady_clock::now();
+  this->watchdog_armed_ =
+      normalized_linear != 0.0f || normalized_angular != 0.0f;
 }
 
 void EarthRoverNode::set_lamp_callback(
     const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
     std::shared_ptr<std_srvs::srv::SetBool::Response> response) {
 
-  nlohmann::json json_obj;
-  json_obj["linear"] = 0.0;
-  json_obj["angular"] = 0.0;
-  json_obj["lamp"] = request->data ? 1 : 0;
+  float linear = 0.0f;
+  float angular = 0.0f;
+  {
+    std::lock_guard<std::mutex> lock(this->command_mutex_);
+    linear = this->last_linear_cmd_;
+    angular = this->last_angular_cmd_;
+  }
 
-  std::string message = json_obj.dump();
-  this->send_message_to_peer(json_obj);
+  const auto json_obj =
+      earth_rover_ros::make_lamp_command(request->data, linear, angular);
+
+  if (!this->send_message_to_peer(json_obj)) {
+    response->success = false;
+    response->message = "Failed to send lamp command: RTM not connected";
+    return;
+  }
 
   response->success = true;
   response->message = request->data ? "Lamp turned ON" : "Lamp turned OFF";
@@ -214,20 +371,78 @@ void EarthRoverNode::set_lamp_callback(
               request->data ? "ON" : "OFF");
 }
 
-void EarthRoverNode::send_message_to_peer(nlohmann::json json_obj) {
-  // Publish the command to the RTM channel
+bool EarthRoverNode::send_message_to_peer(const nlohmann::json &json_obj) {
+  const std::string payload = json_obj.dump();
+
   agora::rtm::PublishOptions options;
   options.channelType = agora::rtm::RTM_CHANNEL_TYPE_USER;
   options.messageType = agora::rtm::RTM_MESSAGE_TYPE_STRING;
   options.customType = nullptr;
   options.storeInHistory = false;
 
+  std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+  if (this->rtm_client_ == nullptr || !this->logged_in_ ||
+      !this->rtm_connected_) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                         "Cannot publish to RTM: not connected");
+    return false;
+  }
+
   uint64_t requestId = 0;
-  RCLCPP_INFO(this->get_logger(), "Publishing to RTM: %s",
-              json_obj.dump().c_str());
-  this->rtm_client_->publish(this->agora_bot_uid_.c_str(),
-                             json_obj.dump().c_str(), json_obj.dump().length(),
-                             options, requestId);
+  RCLCPP_DEBUG(this->get_logger(), "Publishing to RTM: %s", payload.c_str());
+  this->rtm_client_->publish(this->agora_bot_uid_.c_str(), payload.c_str(),
+                             payload.length(), options, requestId);
+  return true;
+}
+
+bool EarthRoverNode::send_stop_command() {
+  nlohmann::json json_obj;
+  json_obj["linear"] = 0.0;
+  json_obj["angular"] = 0.0;
+  const bool sent = this->send_message_to_peer(json_obj);
+
+  std::lock_guard<std::mutex> lock(this->command_mutex_);
+  this->last_linear_cmd_ = 0.0f;
+  this->last_angular_cmd_ = 0.0f;
+  this->watchdog_armed_ = false;
+  return sent;
+}
+
+void EarthRoverNode::watchdog_timer_callback() {
+  using Clock = std::chrono::steady_clock;
+  Clock::time_point last_time;
+  {
+    std::lock_guard<std::mutex> lock(this->command_mutex_);
+    const auto now = Clock::now();
+    if (!earth_rover_ros::cmd_vel_watchdog_expired(this->watchdog_armed_,
+                                                   this->last_cmd_time_, now,
+                                                   this->cmd_vel_timeout_)) {
+      return;
+    }
+    last_time = this->last_cmd_time_;
+  }
+
+  nlohmann::json json_obj;
+  json_obj["linear"] = 0.0;
+  json_obj["angular"] = 0.0;
+  if (!this->send_message_to_peer(json_obj)) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                         "cmd_vel timeout: failed to send stop command, "
+                         "will retry");
+    return;
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(this->command_mutex_);
+    if (this->last_cmd_time_ == last_time) {
+      this->last_linear_cmd_ = 0.0f;
+      this->last_angular_cmd_ = 0.0f;
+      this->watchdog_armed_ = false;
+    }
+  }
+  RCLCPP_WARN(this->get_logger(),
+              "cmd_vel timeout: stopping rover after %.2f s without commands",
+              this->cmd_vel_timeout_);
 }
 
 /**
@@ -239,23 +454,18 @@ void EarthRoverNode::onLoginResult(const uint64_t requestId,
               "onLoginResult, request id: %ld, errorCode: %d", requestId,
               errorCode);
 
-  if (errorCode == agora::rtm::RTM_ERROR_OK) {
-    uint64_t requestId1 = 0;
+  {
+    std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+    this->login_complete_ = true;
+    this->login_ok_ = errorCode == agora::rtm::RTM_ERROR_OK;
+    this->logged_in_ = this->login_ok_;
+  }
+  this->rtm_state_cv_.notify_all();
 
-    // Create a subscription for cmd_vel
-    this->cmd_vel_sub_ = this->create_subscription<geometry_msgs::msg::Twist>(
-        "cmd_vel", 10,
-        std::bind(&EarthRoverNode::cmd_vel_callback, this,
-                  std::placeholders::_1));
-
-    // Create a service to set the lamp state
-    this->lamp_service_ = this->create_service<std_srvs::srv::SetBool>(
-        "set_lamp", std::bind(&EarthRoverNode::set_lamp_callback, this,
-                              std::placeholders::_1, std::placeholders::_2));
-
-    // Subscribe to the channel
-    this->rtm_client_->subscribe(this->agora_channel_name_.c_str(),
-                                 agora::rtm::SubscribeOptions(), requestId1);
+  if (errorCode != agora::rtm::RTM_ERROR_OK) {
+    const char *reason = agora::rtm::getErrorReason(errorCode);
+    RCLCPP_ERROR(this->get_logger(), "Agora RTM login failed with error %d: %s",
+                 errorCode, reason != nullptr ? reason : "unknown");
   }
 }
 
@@ -264,6 +474,20 @@ void EarthRoverNode::onLogoutResult(const uint64_t requestId,
   RCLCPP_INFO(this->get_logger(),
               "onLogoutResult, request id: %ld, errorCode: %d", requestId,
               errorCode);
+
+  {
+    std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+    this->logout_complete_ = true;
+    this->logged_in_ = false;
+    this->rtm_connected_ = false;
+  }
+  this->rtm_state_cv_.notify_all();
+
+  if (errorCode != agora::rtm::RTM_ERROR_OK) {
+    const char *reason = agora::rtm::getErrorReason(errorCode);
+    RCLCPP_WARN(this->get_logger(), "Agora RTM logout error %d: %s", errorCode,
+                reason != nullptr ? reason : "unknown");
+  }
 }
 
 void EarthRoverNode::onConnectionStateChanged(
@@ -272,20 +496,47 @@ void EarthRoverNode::onConnectionStateChanged(
   RCLCPP_INFO(
       this->get_logger(),
       "onConnectionStateChanged, channelName: %s, state: %d, reason: %d",
-      channelName, state, reason);
+      channelName != nullptr ? channelName : "", state, reason);
+
+  bool was_logged_in = false;
+  {
+    std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+    was_logged_in = this->logged_in_;
+    this->rtm_connected_ = state == agora::rtm::RTM_CONNECTION_STATE_CONNECTED;
+  }
+  if (was_logged_in &&
+      (state == agora::rtm::RTM_CONNECTION_STATE_DISCONNECTED ||
+       state == agora::rtm::RTM_CONNECTION_STATE_FAILED)) {
+    RCLCPP_WARN(this->get_logger(),
+                "Agora RTM connection is down (state %d); control commands "
+                "are rejected until it reconnects",
+                state);
+  }
 }
 
 void EarthRoverNode::onLinkStateEvent(const LinkStateEvent &event) {
   RCLCPP_INFO(this->get_logger(),
               "onLinkStateEvent, state: %d -> %d, operation: %d, reason: %s",
               event.previousState, event.currentState, event.operation,
-              event.reason);
+              event.reason != nullptr ? event.reason : "");
+
+  std::lock_guard<std::mutex> lock(this->rtm_mutex_);
+  this->rtm_connected_ =
+      event.currentState == agora::rtm::RTM_LINK_STATE_CONNECTED;
 }
 
 void EarthRoverNode::onPublishResult(const uint64_t requestId,
                                      agora::rtm::RTM_ERROR_CODE errorCode) {
-  RCLCPP_INFO(this->get_logger(), "onPublishResult request id: %ld result: %d",
-              requestId, errorCode);
+  if (errorCode == agora::rtm::RTM_ERROR_OK) {
+    RCLCPP_DEBUG(this->get_logger(),
+                 "onPublishResult request id: %ld result: %d", requestId,
+                 errorCode);
+  } else {
+    const char *reason = agora::rtm::getErrorReason(errorCode);
+    RCLCPP_ERROR(this->get_logger(),
+                 "onPublishResult request id: %ld failed with error %d: %s",
+                 requestId, errorCode, reason != nullptr ? reason : "unknown");
+  }
 }
 
 void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
@@ -306,7 +557,11 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
       msg.voltage = json_obj["voltage"].get<float>();
       msg.current = json_obj["current"].get<float>() / 1000.0f;
       msg.charge = std::numeric_limits<double>::quiet_NaN();
-      this->battery_pub_->publish(msg);
+      auto battery_pub = this->get_publisher<sensor_msgs::msg::BatteryState>(
+          this->battery_pub_);
+      if (battery_pub) {
+        battery_pub->publish(msg);
+      }
     }
 
     // Publish IMU data
@@ -341,7 +596,11 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
         imu_msg.angular_velocity_covariance[4] = 0.1;
         imu_msg.angular_velocity_covariance[8] = 0.1;
 
-        this->imu_pub_->publish(imu_msg);
+        auto imu_pub =
+            this->get_publisher<sensor_msgs::msg::Imu>(this->imu_pub_);
+        if (imu_pub) {
+          imu_pub->publish(imu_msg);
+        }
       }
     }
 
@@ -365,7 +624,11 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
       mag_msg.magnetic_field_covariance[0] = 0.1;
       mag_msg.magnetic_field_covariance[4] = 0.1;
       mag_msg.magnetic_field_covariance[8] = 0.1;
-      this->mag_pub_->publish(mag_msg);
+      auto mag_pub =
+          this->get_publisher<sensor_msgs::msg::MagneticField>(this->mag_pub_);
+      if (mag_pub) {
+        mag_pub->publish(mag_msg);
+      }
     }
 
     // Publish GPS data
@@ -382,7 +645,11 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
       // Assuming no covariance data is available
       gps_msg.position_covariance_type =
           sensor_msgs::msg::NavSatFix::COVARIANCE_TYPE_UNKNOWN;
-      this->gps_pub_->publish(gps_msg);
+      auto gps_pub =
+          this->get_publisher<sensor_msgs::msg::NavSatFix>(this->gps_pub_);
+      if (gps_pub) {
+        gps_pub->publish(gps_msg);
+      }
     }
 
     // Publish RPMs
@@ -407,7 +674,11 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
           rpms_msg.rpms.push_back(value);
         }
       }
-      this->rpms_pub_->publish(rpms_msg);
+      auto rpms_pub =
+          this->get_publisher<earth_rover_msgs::msg::RPMs>(this->rpms_pub_);
+      if (rpms_pub) {
+        rpms_pub->publish(rpms_msg);
+      }
     }
 
     // Publish data
@@ -456,7 +727,11 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
           float(json_obj["distance_to_rtk_station"]);
     }
 
-    this->data_pub_->publish(data_msg);
+    auto data_pub =
+        this->get_publisher<earth_rover_msgs::msg::Data>(this->data_pub_);
+    if (data_pub) {
+      data_pub->publish(data_msg);
+    }
 
   } catch (nlohmann::json::parse_error &e) {
     RCLCPP_WARN(this->get_logger(), "Failed to parse message as JSON: %s",

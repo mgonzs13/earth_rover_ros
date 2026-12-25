@@ -24,6 +24,7 @@ find_package(earth_rover_msgs REQUIRED)
 # nodes
 add_executable(earth_rover_node
   src/earth_rover_ros/earth_rover_node.cpp
+  src/earth_rover_ros/control_utils.cpp
   src/earth_rover_main.cpp
 )
 target_link_libraries(earth_rover_node
@@ -74,6 +75,11 @@ if(BUILD_TESTING)
   if(TARGET test_video_frame_converter)
     target_link_libraries(test_video_frame_converter agora_rtc_sdk)
   endif()
+
+  ament_add_gtest(test_control_utils
+    test/test_control_utils.cpp
+    src/earth_rover_ros/control_utils.cpp
+  )
 
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights

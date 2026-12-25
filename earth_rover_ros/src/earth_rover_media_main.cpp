@@ -21,14 +21,38 @@ int main(int argc, char *argv[]) {
 
   rclcpp::init(argc, argv);
 
+  using CallbackReturn =
+      rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn;
+
   auto node = std::make_shared<EarthRoverMediaNode>();
-  node->configure();
-  node->activate();
+  CallbackReturn transition_result = CallbackReturn::FAILURE;
+  node->configure(transition_result);
+  if (transition_result != CallbackReturn::SUCCESS) {
+    RCLCPP_ERROR(node->get_logger(),
+                 "Failed to configure earth_rover_media_node");
+    rclcpp::shutdown();
+    return 1;
+  }
+
+  node->activate(transition_result);
+  if (transition_result != CallbackReturn::SUCCESS) {
+    RCLCPP_ERROR(node->get_logger(),
+                 "Failed to activate earth_rover_media_node");
+    rclcpp::shutdown();
+    return 1;
+  }
 
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(node->get_node_base_interface());
 
   executor.spin();
+
+  // rclcpp's SIGINT handler shuts down the context before spin() returns, so
+  // lifecycle transition calls can no longer publish transition events. Run
+  // the cleanup callbacks directly to disconnect the RTC session.
+  const auto &state = node->get_current_state();
+  node->on_deactivate(state);
+  node->on_shutdown(state);
 
   executor.remove_node(node->get_node_base_interface());
   node.reset();

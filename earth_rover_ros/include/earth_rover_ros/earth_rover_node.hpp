@@ -13,7 +13,10 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -114,7 +117,7 @@ public:
                            agora::rtm::RTM_ERROR_CODE errorCode) override;
 
 protected:
-  void send_message_to_peer(nlohmann::json json_obj);
+  bool send_message_to_peer(const nlohmann::json &json_obj);
 
 private:
   std::string agora_app_id_;
@@ -127,7 +130,7 @@ private:
   float lsb_per_gauss_;
   float max_linear_speed_;
   float max_angular_speed_;
-  bool lamp_state_;
+  double cmd_vel_timeout_{0.5};
 
   rclcpp::Publisher<sensor_msgs::msg::BatteryState>::SharedPtr battery_pub_;
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
@@ -138,9 +141,36 @@ private:
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr lamp_service_;
 
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub_;
+  rclcpp::TimerBase::SharedPtr watchdog_timer_;
+
+  std::mutex rtm_mutex_;
+  std::condition_variable rtm_state_cv_;
+  bool login_complete_{false};
+  bool login_ok_{false};
+  bool logout_complete_{false};
+  bool logged_in_{false};
+  bool rtm_connected_{false};
+
+  std::mutex publisher_mutex_;
+
+  std::mutex command_mutex_;
+  std::chrono::steady_clock::time_point last_cmd_time_{};
+  bool watchdog_armed_{false};
+  float last_linear_cmd_{0.0f};
+  float last_angular_cmd_{0.0f};
 
   void cmd_vel_callback(const geometry_msgs::msg::Twist::SharedPtr msg);
   void set_lamp_callback(
       const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
       std::shared_ptr<std_srvs::srv::SetBool::Response> response);
+  void watchdog_timer_callback();
+  bool send_stop_command();
+  void cleanup_resources(bool send_stop);
+
+  template <typename MessageT>
+  typename rclcpp::Publisher<MessageT>::SharedPtr get_publisher(
+      const typename rclcpp::Publisher<MessageT>::SharedPtr &publisher) {
+    std::lock_guard<std::mutex> lock(this->publisher_mutex_);
+    return publisher;
+  }
 };

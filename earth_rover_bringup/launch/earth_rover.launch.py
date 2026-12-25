@@ -34,8 +34,27 @@ def generate_launch_description():
             json=data,
             timeout=15,
         )
+        response.raise_for_status()
 
-        return response.json()
+        payload = response.json()
+        required_fields = (
+            "APP_ID",
+            "USERID",
+            "RTM_TOKEN",
+            "RTC_TOKEN",
+            "CHANNEL_NAME",
+            "BOT_UID",
+        )
+        missing_fields = [
+            field for field in required_fields if not payload.get(field)
+        ]
+        if missing_fields:
+            raise RuntimeError(
+                "FrodoBots token API response is missing required fields: "
+                + ", ".join(missing_fields)
+            )
+
+        return payload
 
     def run_earth_rover(context: LaunchContext, sdk_api_token, bot_slug):
         sdk_api_token = context.perform_substitution(sdk_api_token)
