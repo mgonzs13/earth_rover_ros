@@ -28,4 +28,19 @@
     <material name="white">
         <color rgba="1 1 1 1"/>
     </material>
+    <material name="earth_rover_shell">
+        <color rgba="0.82 0.82 0.80 1"/>
+    </material>
+    <material name="earth_rover_chassis">
+        <color rgba="0.25 0.27 0.30 1"/>
+    </material>
+    <material name="earth_rover_camera">
+        <color rgba="0.08 0.10 0.15 1"/>
+    </material>
+    <material name="earth_rover_gps">
+        <color rgba="0.65 0.60 0.40 1"/>
+    </material>
+    <material name="earth_rover_light">
+        <color rgba="0.95 0.90 0.65 1"/>
+    </material>
 </robot>

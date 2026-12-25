@@ -19,7 +19,7 @@ import os
 import xacro
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -31,10 +31,6 @@ def generate_launch_description():
         "robots/earth_rover.urdf.xacro",
     )
 
-    with open(xacro_file, encoding="utf-8") as xacro_stream:
-        doc = xacro.parse(xacro_stream)
-    xacro.process_doc(doc)
-
     use_sim_time = LaunchConfiguration("use_sim_time")
     use_sim_time_cmd = DeclareLaunchArgument(
         "use_sim_time",
@@ -42,19 +38,41 @@ def generate_launch_description():
         description="Use simulation clock for robot_state_publisher",
     )
 
-    params = {"robot_description": doc.toxml(), "use_sim_time": use_sim_time}
-
-    robot_state_publisher_cmd = Node(
-        name="robot_state_publisher",
-        package="robot_state_publisher",
-        executable="robot_state_publisher",
-        output="screen",
-        parameters=[params],
+    robot_version = LaunchConfiguration("robot_version")
+    robot_version_cmd = DeclareLaunchArgument(
+        "robot_version",
+        default_value="old",
+        description="EarthRover Mini+ hardware revision: 'old' or 'new'",
     )
+
+    def launch_robot_state_publisher(context):
+        version = context.perform_substitution(robot_version)
+        if version not in ("old", "new"):
+            raise RuntimeError(
+                f"Invalid robot_version '{version}'. Expected 'old' or 'new'."
+            )
+
+        doc = xacro.process_file(
+            xacro_file, mappings={"robot_version": version}
+        )
+        params = {
+            "robot_description": doc.toxml(),
+            "use_sim_time": use_sim_time,
+        }
+
+        robot_state_publisher_cmd = Node(
+            name="robot_state_publisher",
+            package="robot_state_publisher",
+            executable="robot_state_publisher",
+            output="screen",
+            parameters=[params],
+        )
+        return [robot_state_publisher_cmd]
 
     ld = LaunchDescription()
 
     ld.add_action(use_sim_time_cmd)
-    ld.add_action(robot_state_publisher_cmd)
+    ld.add_action(robot_version_cmd)
+    ld.add_action(OpaqueFunction(function=launch_robot_state_publisher))
 
     return ld

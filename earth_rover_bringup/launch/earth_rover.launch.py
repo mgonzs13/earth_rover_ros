@@ -31,6 +31,7 @@ from launch_ros.actions import Node
 def generate_launch_description():
 
     FRODOBOTS_API_URL = "https://frodobots-web-api.onrender.com/api/v1"
+    robot_version = LaunchConfiguration("robot_version")
 
     def retrieve_tokens(headers, bot_slug):
         data = {"bot_slug": bot_slug}
@@ -90,7 +91,10 @@ def generate_launch_description():
                     "robot_state_publisher.launch.py",
                 )
             ),
-            launch_arguments={"use_sim_time": "false"}.items(),
+            launch_arguments={
+                "use_sim_time": "false",
+                "robot_version": robot_version,
+            }.items(),
         )
 
         joint_state_publisher_cmd = Node(
@@ -133,10 +137,17 @@ def generate_launch_description():
         description="Slug of the bot to control",
     )
 
+    robot_version_cmd = DeclareLaunchArgument(
+        "robot_version",
+        default_value=os.environ.get("FRODOBOT_VERSION", "old"),
+        description="EarthRover Mini+ hardware revision: 'old' or 'new'",
+    )
+
     return LaunchDescription(
         [
             sdk_api_token_cmd,
             bot_slug_cmd,
+            robot_version_cmd,
             OpaqueFunction(function=run_earth_rover, args=[sdk_api_token, bot_slug]),
         ]
     )

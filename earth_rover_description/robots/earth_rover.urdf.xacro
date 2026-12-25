@@ -1,86 +1,194 @@
 <?xml version="1.0"?>
 <robot name="earth_rover" xmlns:xacro="http://www.ros.org/wiki/xacro">
     <xacro:include filename="$(find earth_rover_description)/urdf/materials.xacro" />
-    <!-- Global properties -->
-    <xacro:property name="wheel_radius" value="0.05"/>
-    <xacro:property name="wheel_width" value="0.02"/>
-    <xacro:property name="wheel_y_offset" value="0.12"/>
-    <xacro:property name="wheel_x_offset" value="0.15"/>
-    <xacro:property name="wheel_z_offset" value="-0.05"/>
-    <!-- Root link without inertia so KDL can parse the robot -->
+
+    <!-- Select the hardware revision: "old" (default) or "new". -->
+    <xacro:arg name="robot_version" default="old"/>
+    <xacro:property name="robot_version" value="$(arg robot_version)"/>
+
+    <xacro:if value="${robot_version == 'old'}">
+        <xacro:property name="body_shell_mesh"
+            value="package://earth_rover_description/meshes/earth_rover_body_shell_old.stl"/>
+        <xacro:property name="body_shell_collision_xyz" value="-0.013015 0.000015 0.139750"/>
+        <xacro:property name="body_shell_collision_size" value="0.226910 0.096630 0.059666"/>
+        <xacro:property name="gps_origin_xyz" value="-0.043684 0.000298 0.223518"/>
+        <xacro:property name="gps_visual_rpy" value="0 0.115118 0"/>
+    </xacro:if>
+    <xacro:if value="${robot_version == 'new'}">
+        <xacro:property name="body_shell_mesh"
+            value="package://earth_rover_description/meshes/earth_rover_body_shell.stl"/>
+        <xacro:property name="body_shell_collision_xyz" value="-0.009311 0.000137 0.150492"/>
+        <xacro:property name="body_shell_collision_size" value="0.221335 0.113950 0.065102"/>
+        <xacro:property name="gps_origin_xyz" value="-0.095523 -0.019361 0.220794"/>
+        <xacro:property name="gps_visual_rpy" value="0 0 0"/>
+    </xacro:if>
+
+    <!-- FrodoBots EarthRover MINI+ dimensions measured from the official CAD assemblies. -->
+    <xacro:property name="math_pi" value="3.141592653589793"/>
+    <xacro:property name="math_pi_over_2" value="1.5707963267948966"/>
+
+    <!-- Body -->
+    <xacro:property name="body_mass" value="0.92"/>
+    <xacro:property name="body_com_x" value="-0.009311"/>
+    <xacro:property name="body_com_y" value="0.000137"/>
+    <xacro:property name="body_com_z" value="0.105000"/>
+    <xacro:property name="body_inertia_xx" value="0.00286667"/>
+    <xacro:property name="body_inertia_yy" value="0.00562744"/>
+    <xacro:property name="body_inertia_zz" value="0.00475090"/>
+
+    <!-- Wheels: 94 mm diameter off-road wheels, 45 mm wide, 160 mm wheelbase. -->
+    <xacro:property name="wheel_radius" value="0.047"/>
+    <xacro:property name="wheel_width" value="0.045"/>
+    <xacro:property name="wheel_mass" value="0.12"/>
+    <xacro:property name="wheelbase" value="0.159965"/>
+    <xacro:property name="track_width" value="0.148622"/>
+    <xacro:property name="front_axle_x" value="0.079982"/>
+    <xacro:property name="rear_axle_x" value="-0.079982"/>
+    <xacro:property name="wheel_y_offset" value="0.074311"/>
+    <xacro:property name="wheel_z_offset" value="${wheel_radius}"/>
+    <xacro:property name="wheel_ixx"
+        value="${wheel_mass * (3.0 * wheel_radius * wheel_radius + wheel_width * wheel_width) / 12.0}"/>
+    <xacro:property name="wheel_iyy"
+        value="${wheel_mass * wheel_radius * wheel_radius / 2.0}"/>
+
+    <!-- Root link has no inertia so KDL can parse the robot. -->
     <link name="base_footprint"/>
     <joint name="base_footprint_to_base_link" type="fixed">
         <parent link="base_footprint"/>
         <child link="base_link"/>
         <origin xyz="0 0 0" rpy="0 0 0"/>
     </joint>
-    <!-- Base link -->
+
+    <!-- Base link: collision and inertial properties; visuals are on body_link. -->
     <link name="base_link">
-        <visual>
-            <origin xyz="0 0 0" rpy="0 0 0"/>
-            <geometry>
-                <box size="0.01 0.01 0.01"/>
-            </geometry>
-            <material name="gray"/>
-        </visual>
+        <inertial>
+            <origin xyz="${body_com_x} ${body_com_y} ${body_com_z}" rpy="0 0 0"/>
+            <mass value="${body_mass}"/>
+            <inertia ixx="${body_inertia_xx}" ixy="0" ixz="0"
+                     iyy="${body_inertia_yy}" iyz="0" izz="${body_inertia_zz}"/>
+        </inertial>
         <collision>
-            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <!-- Upper shell envelope -->
+            <origin xyz="${body_shell_collision_xyz}" rpy="0 0 0"/>
             <geometry>
-                <box size="0.01 0.01 0.01"/>
+                <box size="${body_shell_collision_size}"/>
             </geometry>
         </collision>
-        <inertial>
-            <mass value="0.1"/>
-            <origin xyz="0 0 0" rpy="0 0 0"/>
-            <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
-        </inertial>
+        <collision>
+            <!-- Lower chassis envelope -->
+            <origin xyz="-0.011303 -0.000008 0.092699" rpy="0 0 0"/>
+            <geometry>
+                <box size="0.215937 0.078769 0.077519"/>
+            </geometry>
+        </collision>
     </link>
-    <!-- Body visual -->
+
+    <!-- Real-robot exterior shell and chassis visuals. -->
     <link name="body_link">
         <visual>
             <origin xyz="0 0 0" rpy="0 0 0"/>
             <geometry>
-                <mesh filename="package://earth_rover_description/meshes/front_top.dae" scale="0.001 0.001 0.001"/>
+                <mesh filename="${body_shell_mesh}"/>
             </geometry>
-            <material name="gray"/>
+            <material name="earth_rover_shell"/>
         </visual>
-        <collision>
+        <visual>
             <origin xyz="0 0 0" rpy="0 0 0"/>
             <geometry>
-                <mesh filename="package://earth_rover_description/meshes/front_top.dae" scale="0.001 0.001 0.001"/>
+                <mesh filename="package://earth_rover_description/meshes/earth_rover_body_chassis.stl"/>
             </geometry>
-        </collision>
-        <inertial>
-            <mass value="1.0"/>
+            <material name="earth_rover_chassis"/>
+        </visual>
+        <visual>
             <origin xyz="0 0 0" rpy="0 0 0"/>
-            <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/>
-        </inertial>
+            <geometry>
+                <mesh filename="package://earth_rover_description/meshes/earth_rover_lights.stl"/>
+            </geometry>
+            <material name="earth_rover_light"/>
+        </visual>
     </link>
     <joint name="base_to_body" type="fixed">
         <parent link="base_link"/>
         <child link="body_link"/>
-        <origin xyz="0 0 0" rpy="0 0 1.5708"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
     </joint>
-    <!-- Wheel macro -->
+
+    <!-- Cameras: lens centres measured from the official CAD assembly. -->
+    <link name="front_camera_link">
+        <visual>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <geometry>
+                <mesh filename="package://earth_rover_description/meshes/earth_rover_front_camera.stl"/>
+            </geometry>
+            <material name="earth_rover_camera"/>
+        </visual>
+    </link>
+    <joint name="base_to_front_camera" type="fixed">
+        <parent link="base_link"/>
+        <child link="front_camera_link"/>
+        <origin xyz="0.096733 -0.000030 0.142958" rpy="0 0 0"/>
+    </joint>
+
+    <link name="rear_camera_link">
+        <visual>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <geometry>
+                <mesh filename="package://earth_rover_description/meshes/earth_rover_rear_camera.stl"/>
+            </geometry>
+            <material name="earth_rover_camera"/>
+        </visual>
+    </link>
+    <joint name="base_to_rear_camera" type="fixed">
+        <parent link="base_link"/>
+        <child link="rear_camera_link"/>
+        <origin xyz="-0.119146 0.000158 0.142957" rpy="0 0 ${math_pi}"/>
+    </joint>
+
+    <!-- IMU on the main PCB. -->
+    <link name="imu_link"/>
+    <joint name="base_to_imu" type="fixed">
+        <parent link="base_link"/>
+        <child link="imu_link"/>
+        <origin xyz="-0.015935 0.000151 0.105965" rpy="0 0 0"/>
+    </joint>
+
+    <!-- GPS antenna; frame at the phase centre on top of the antenna. -->
+    <link name="gps_link">
+        <visual>
+            <origin xyz="0 0 0" rpy="${gps_visual_rpy}"/>
+            <geometry>
+                <mesh filename="package://earth_rover_description/meshes/earth_rover_gps_antenna.stl"/>
+            </geometry>
+            <material name="earth_rover_gps"/>
+        </visual>
+    </link>
+    <joint name="base_to_gps" type="fixed">
+        <parent link="base_link"/>
+        <child link="gps_link"/>
+        <origin xyz="${gps_origin_xyz}" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Driven wheels -->
     <xacro:macro name="wheel" params="prefix x y">
         <link name="${prefix}_link">
             <visual>
-                <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
                 <geometry>
-                    <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+                    <mesh filename="package://earth_rover_description/meshes/earth_rover_wheel.stl"/>
                 </geometry>
                 <material name="black"/>
             </visual>
             <collision>
-                <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+                <origin xyz="0 0 0" rpy="${math_pi_over_2} 0 0"/>
                 <geometry>
                     <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
                 </geometry>
             </collision>
             <inertial>
-                <mass value="0.2"/>
                 <origin xyz="0 0 0" rpy="0 0 0"/>
-                <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+                <mass value="${wheel_mass}"/>
+                <inertia ixx="${wheel_ixx}" ixy="0" ixz="0"
+                         iyy="${wheel_iyy}" iyz="0" izz="${wheel_ixx}"/>
             </inertial>
         </link>
         <joint name="${prefix}_joint" type="continuous">
@@ -88,57 +196,21 @@
             <child link="${prefix}_link"/>
             <origin xyz="${x} ${y} ${wheel_z_offset}" rpy="0 0 0"/>
             <axis xyz="0 1 0"/>
-            <limit effort="1.0" velocity="10.0"/>
-            <dynamics damping="0.1" friction="0.0"/>
+            <limit effort="3.0" velocity="30.0"/>
+            <dynamics damping="0.05" friction="0.0"/>
         </joint>
-        <transmission name="${prefix}_trans">
-            <type>transmission_interface/SimpleTransmission</type>
-            <actuator name="${prefix}_motor">
-                <hardwareInterface>hardware_interface/VelocityJointInterface</hardwareInterface>
-            </actuator>
-            <joint name="${prefix}_joint">
-                <hardwareInterface>hardware_interface/VelocityJointInterface</hardwareInterface>
-            </joint>
-        </transmission>
-        <gazebo reference="${prefix}_joint">
-            <motorTorque>5.0</motorTorque>
+        <gazebo reference="${prefix}_link">
+            <mu1>1.0</mu1>
+            <mu2>1.0</mu2>
         </gazebo>
     </xacro:macro>
-    <!-- Instantiate wheels -->
-    <xacro:wheel prefix="wheel_front_left"  x="${wheel_x_offset}"  y="${wheel_y_offset}"/>
-    <xacro:wheel prefix="wheel_front_right" x="${wheel_x_offset}"  y="-${wheel_y_offset}"/>
-    <xacro:wheel prefix="wheel_back_left"   x="-${wheel_x_offset}" y="${wheel_y_offset}"/>
-    <xacro:wheel prefix="wheel_back_right"  x="-${wheel_x_offset}" y="-${wheel_y_offset}"/>
-    <!-- Gazebo plugin -->
-    <gazebo>
-        <plugin name="gazebo_ros2_control" filename="libgazebo_ros2_control.so">
-            <parameters>$(find earth_rover_description)/config/control.yaml</parameters>
-        </plugin>
-    </gazebo>
-    <!-- ros2_control interface -->
-    <ros2_control name="GazeboSystem" type="system">
-        <hardware>
-            <plugin>gazebo_ros2_control/GazeboSystem</plugin>
-        </hardware>
-        <joint name="wheel_front_left_joint">
-            <command_interface name="velocity"/>
-            <state_interface name="position"/>
-            <state_interface name="velocity"/>
-        </joint>
-        <joint name="wheel_front_right_joint">
-            <command_interface name="velocity"/>
-            <state_interface name="position"/>
-            <state_interface name="velocity"/>
-        </joint>
-        <joint name="wheel_back_left_joint">
-            <command_interface name="velocity"/>
-            <state_interface name="position"/>
-            <state_interface name="velocity"/>
-        </joint>
-        <joint name="wheel_back_right_joint">
-            <command_interface name="velocity"/>
-            <state_interface name="position"/>
-            <state_interface name="velocity"/>
-        </joint>
-    </ros2_control>
+
+    <xacro:wheel prefix="wheel_front_left"
+                 x="${front_axle_x}" y="${wheel_y_offset}"/>
+    <xacro:wheel prefix="wheel_front_right"
+                 x="${front_axle_x}" y="-${wheel_y_offset}"/>
+    <xacro:wheel prefix="wheel_back_left"
+                 x="${rear_axle_x}" y="${wheel_y_offset}"/>
+    <xacro:wheel prefix="wheel_back_right"
+                 x="${rear_axle_x}" y="-${wheel_y_offset}"/>
 </robot>
