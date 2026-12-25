@@ -14,18 +14,24 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include <nlohmann/json.hpp>
 
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_lifecycle/lifecycle_node.hpp>
+#include <sensor_msgs/msg/image.hpp>
 
+#include "agora_rtc_sdk/AgoraMediaBase.h"
 #include "agora_rtc_sdk/IAgoraService.h"
+#include "agora_rtc_sdk/NGIAgoraLocalUser.h"
+#include "agora_rtc_sdk/NGIAgoraRtcConnection.h"
 #include "agora_rtc_sdk/NGIAgoraVideoTrack.h"
 
 class EarthRoverMediaNode : public rclcpp_lifecycle::LifecycleNode,
-                            public agora::media::IVideoEncodedFrameObserver {
+                            public agora::media::IVideoEncodedFrameObserver,
+                            public agora::rtc::IVideoFrameObserver2 {
 
 public:
   EarthRoverMediaNode();
@@ -89,6 +95,9 @@ public:
       agora::rtc::uid_t uid, const uint8_t *imageBuffer, size_t length,
       const agora::rtc::EncodedVideoFrameInfo &videoEncodedFrameInfo) override;
 
+  void onFrame(const char *channelId, agora::user_id_t remoteUid,
+               const agora::media::base::VideoFrame *frame) override;
+
 private:
   std::string agora_app_id_;
   std::string agora_user_id_;
@@ -96,4 +105,9 @@ private:
   std::string agora_channel_name_;
   std::string agora_bot_uid_;
   agora::base::IAgoraService *agora_service_;
+  agora::agora_refptr<agora::rtc::IRtcConnection> connection_;
+
+  std::mutex image_mutex_;
+  rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr front_image_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr rear_image_pub_;
 };

@@ -14,6 +14,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include <algorithm>
+#include <limits>
 
 #include "earth_rover_ros/earth_rover_node.hpp"
 
@@ -301,9 +302,10 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
 
       sensor_msgs::msg::BatteryState msg;
       msg.header.stamp = stamp;
-      msg.percentage = int(json_obj["battery"]) / 100.0f;
-      msg.voltage = int(json_obj["voltage"]);
-      msg.charge = int(json_obj["current"]);
+      msg.percentage = json_obj["battery"].get<float>() / 100.0f;
+      msg.voltage = json_obj["voltage"].get<float>();
+      msg.current = json_obj["current"].get<float>() / 1000.0f;
+      msg.charge = std::numeric_limits<double>::quiet_NaN();
       this->battery_pub_->publish(msg);
     }
 
@@ -314,12 +316,13 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
       imu_msg.header.frame_id = "imu_link";
 
       // Assuming accels and gyros are arrays of floats
-      if (json_obj["accels"].is_array() && json_obj["gyros"].is_array()) {
-        auto last_acc = json_obj["accels"][json_obj["accels"].size() - 1];
+      if (json_obj["accels"].is_array() && json_obj["gyros"].is_array() &&
+          !json_obj["accels"].empty() && !json_obj["gyros"].empty()) {
+        const auto &last_acc = json_obj["accels"].back();
 
-        imu_msg.linear_acceleration.x = float(last_acc[0]) * GRAVITY;
-        imu_msg.linear_acceleration.y = float(last_acc[1]) * GRAVITY;
-        imu_msg.linear_acceleration.z = -float(last_acc[2]) * GRAVITY;
+        imu_msg.linear_acceleration.x = last_acc[0].get<float>() * GRAVITY;
+        imu_msg.linear_acceleration.y = last_acc[1].get<float>() * GRAVITY;
+        imu_msg.linear_acceleration.z = -last_acc[2].get<float>() * GRAVITY;
 
         imu_msg.linear_acceleration_covariance = {0.0, 0.0, 0.0, 0.0, 0.0,
                                                   0.0, 0.0, 0.0, 0.0};
@@ -327,10 +330,10 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
         imu_msg.linear_acceleration_covariance[4] = 0.1;
         imu_msg.linear_acceleration_covariance[8] = 0.1;
 
-        auto last_gyro = json_obj["gyros"][json_obj["gyros"].size() - 1];
-        imu_msg.angular_velocity.x = float(last_gyro[0]) * (M_PI / 180.0);
-        imu_msg.angular_velocity.y = float(last_gyro[1]) * (M_PI / 180.0);
-        imu_msg.angular_velocity.z = float(last_gyro[2]) * (M_PI / 180.0);
+        const auto &last_gyro = json_obj["gyros"].back();
+        imu_msg.angular_velocity.x = last_gyro[0].get<float>() * (M_PI / 180.0);
+        imu_msg.angular_velocity.y = last_gyro[1].get<float>() * (M_PI / 180.0);
+        imu_msg.angular_velocity.z = last_gyro[2].get<float>() * (M_PI / 180.0);
 
         imu_msg.angular_velocity_covariance = {0.0, 0.0, 0.0, 0.0, 0.0,
                                                0.0, 0.0, 0.0, 0.0};
@@ -343,19 +346,20 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
     }
 
     // Publish magnetic field data
-    if (json_obj.contains("mags") && json_obj["mags"].is_array()) {
+    if (json_obj.contains("mags") && json_obj["mags"].is_array() &&
+        !json_obj["mags"].empty()) {
       sensor_msgs::msg::MagneticField mag_msg;
       mag_msg.header.stamp = stamp;
       mag_msg.header.frame_id = "imu_link";
 
-      auto last_mag = json_obj["mags"][json_obj["mags"].size() - 1];
+      const auto &last_mag = json_obj["mags"].back();
 
       mag_msg.magnetic_field.x =
-          float(last_mag[0]) * this->lsb_per_gauss_ / GAUS_PER_TESLA;
-      mag_msg.magnetic_field.y = float(last_mag[1]) * float(last_mag[0]) *
-                                 this->lsb_per_gauss_ / GAUS_PER_TESLA;
+          last_mag[0].get<float>() / this->lsb_per_gauss_ / GAUS_PER_TESLA;
+      mag_msg.magnetic_field.y =
+          last_mag[1].get<float>() / this->lsb_per_gauss_ / GAUS_PER_TESLA;
       mag_msg.magnetic_field.z =
-          -float(last_mag[2]) * this->lsb_per_gauss_ / GAUS_PER_TESLA;
+          -last_mag[2].get<float>() / this->lsb_per_gauss_ / GAUS_PER_TESLA;
       mag_msg.magnetic_field_covariance = {0.0, 0.0, 0.0, 0.0, 0.0,
                                            0.0, 0.0, 0.0, 0.0};
       mag_msg.magnetic_field_covariance[0] = 0.1;
@@ -382,16 +386,25 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
     }
 
     // Publish RPMs
-    if (json_obj.contains("rpms") && json_obj["rpms"].is_array()) {
+    if (json_obj.contains("rpms") && json_obj["rpms"].is_array() &&
+        !json_obj["rpms"].empty()) {
       earth_rover_msgs::msg::RPMs rpms_msg;
       rpms_msg.header.stamp = stamp;
       rpms_msg.header.frame_id = "base_link";
 
-      auto last_rpm = json_obj["rpms"][json_obj["rpms"].size() - 1];
+      const auto &last_rpm = json_obj["rpms"].back();
 
-      for (const auto &rpm : last_rpm) {
-        if (rpm.is_number_integer()) {
-          rpms_msg.rpms.push_back(int(rpm));
+      if (last_rpm.is_array()) {
+        for (const auto &rpm : last_rpm) {
+          if (!rpm.is_number()) {
+            continue;
+          }
+          float value = rpm.get<float>();
+          // The last entry of each RPM record is a unix timestamp.
+          if (value > 1e8f) {
+            continue;
+          }
+          rpms_msg.rpms.push_back(value);
         }
       }
       this->rpms_pub_->publish(rpms_msg);

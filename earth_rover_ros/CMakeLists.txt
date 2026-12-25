@@ -43,6 +43,7 @@ install(TARGETS
 
 add_executable(earth_rover_media_node
   src/earth_rover_ros/earth_rover_media_node.cpp
+  src/earth_rover_ros/video_frame_converter.cpp
   src/earth_rover_media_main.cpp
 )
 target_link_libraries(earth_rover_media_node
@@ -65,6 +66,15 @@ install(DIRECTORY lib/
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_video_frame_converter
+    test/test_video_frame_converter.cpp
+    src/earth_rover_ros/video_frame_converter.cpp
+  )
+  if(TARGET test_video_frame_converter)
+    target_link_libraries(test_video_frame_converter agora_rtc_sdk)
+  endif()
+
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files

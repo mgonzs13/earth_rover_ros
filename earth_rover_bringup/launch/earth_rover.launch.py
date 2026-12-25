@@ -13,6 +13,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import os
+
 import requests
 from launch import LaunchDescription, LaunchContext
 from launch_ros.actions import Node
@@ -75,14 +77,14 @@ def generate_launch_description():
     sdk_api_token = LaunchConfiguration("sdk_api_token")
     sdk_api_token_cmd = DeclareLaunchArgument(
         "sdk_api_token",
-        default_value="",
+        default_value=os.environ.get("FRODOBOT_API", ""),
         description="API token for the FrodoBots SDK",
     )
 
     bot_slug = LaunchConfiguration("bot_slug")
     bot_slug_cmd = DeclareLaunchArgument(
         "bot_slug",
-        default_value="",
+        default_value=os.environ.get("FRODOBOT_SLUG", ""),
         description="Slug of the bot to control",
     )
 
