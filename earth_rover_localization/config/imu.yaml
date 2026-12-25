@@ -1,0 +1,7 @@
+earth_rover_imu_calibrator:
+  ros__parameters:
+    # Measured stationary gyro-z bias (rad/s). Subtracted from incoming yaw rate.
+    yaw_bias: -0.00106465085568
+    # Realistic yaw-rate covariance in (rad/s)^2. The raw 0.1 variance made the
+    # EKF far too sluggish when tracking gyro changes.
+    yaw_rate_covariance: 0.001

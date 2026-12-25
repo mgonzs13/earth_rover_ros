@@ -21,14 +21,19 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    ekf_config = os.path.join(
-        get_package_share_directory("earth_rover_localization"),
-        "config",
-        "ekf.yaml",
-    )
+    package_share = get_package_share_directory("earth_rover_localization")
+    ekf_config = os.path.join(package_share, "config", "ekf.yaml")
+    imu_config = os.path.join(package_share, "config", "imu.yaml")
 
     return LaunchDescription(
         [
+            Node(
+                package="earth_rover_localization",
+                executable="earth_rover_imu_calibrator",
+                name="earth_rover_imu_calibrator",
+                output="screen",
+                parameters=[imu_config],
+            ),
             Node(
                 package="robot_localization",
                 executable="ekf_node",
@@ -36,6 +41,6 @@ def generate_launch_description():
                 output="screen",
                 parameters=[ekf_config],
                 remappings=[("odometry/filtered", "odom")],
-            )
+            ),
         ]
     )
