@@ -16,10 +16,16 @@
 import os
 
 import requests
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription, LaunchContext
-from launch_ros.actions import Node
-from launch.actions import OpaqueFunction, DeclareLaunchArgument
+from launch.actions import (
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+)
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 
 def generate_launch_description():
@@ -76,7 +82,27 @@ def generate_launch_description():
             "agora_bot_uid": str(response_data.get("BOT_UID")),
         }
 
+        description_launch = IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(
+                    get_package_share_directory("earth_rover_description"),
+                    "launch",
+                    "robot_state_publisher.launch.py",
+                )
+            ),
+            launch_arguments={"use_sim_time": "false"}.items(),
+        )
+
+        joint_state_publisher_cmd = Node(
+            name="joint_state_publisher",
+            package="joint_state_publisher",
+            executable="joint_state_publisher",
+            output="screen",
+        )
+
         return [
+            description_launch,
+            joint_state_publisher_cmd,
             Node(
                 package="earth_rover_ros",
                 executable="earth_rover_node",
