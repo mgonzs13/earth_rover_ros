@@ -28,6 +28,14 @@ constexpr const char *REAR_CAMERA_UID = "1001";
 bool uid_equals(agora::user_id_t uid, const char *expected) {
   return uid != nullptr && std::strcmp(uid, expected) == 0;
 }
+
+agora::media::IAudioFrameObserverBase::AudioParams
+make_audio_params(uint32_t sample_rate, uint8_t channels) {
+  return agora::media::IAudioFrameObserverBase::AudioParams(
+      static_cast<int>(sample_rate), static_cast<int>(channels),
+      agora::rtc::RAW_AUDIO_FRAME_OP_MODE_READ_ONLY,
+      static_cast<int>(sample_rate / 100));
+}
 } // namespace
 
 EarthRoverMediaNode::EarthRoverMediaNode()
@@ -41,8 +49,51 @@ EarthRoverMediaNode::EarthRoverMediaNode()
   this->declare_parameter<std::string>("agora_channel_name", "");
   this->declare_parameter<std::string>("agora_bot_uid", "");
 
+  this->declare_parameter<int64_t>("audio_sample_rate", 48000);
+  this->declare_parameter<int64_t>("audio_channels", 1);
+
   RCLCPP_INFO(this->get_logger(),
               "Earth Rover Media Node has been initialized.");
+}
+
+EarthRoverMediaNode::~EarthRoverMediaNode() { this->stop_speaker_worker(); }
+
+void EarthRoverMediaNode::cleanup_agora_and_audio() {
+  this->stop_speaker_worker();
+  this->unpublish_speaker_track();
+
+  if (this->connection_) {
+    auto *local_user = this->connection_->getLocalUser();
+    if (local_user != nullptr) {
+      local_user->unregisterVideoFrameObserver(this);
+      local_user->unregisterAudioFrameObserver(this);
+    }
+    this->connection_->disconnect();
+    this->connection_ = nullptr;
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(this->image_mutex_);
+    this->front_image_pub_.reset();
+    this->rear_image_pub_.reset();
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(this->audio_mutex_);
+    this->mic_pub_.reset();
+    this->speaker_sub_.reset();
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(this->speaker_mutex_);
+    this->speaker_queue_.clear();
+  }
+  this->media_node_factory_.reset();
+
+  if (this->agora_service_) {
+    this->agora_service_->release();
+    this->agora_service_ = nullptr;
+  }
 }
 
 rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
@@ -55,6 +106,30 @@ EarthRoverMediaNode::on_configure(const rclcpp_lifecycle::State &) {
   this->get_parameter("agora_rtc_token", this->agora_token_);
   this->get_parameter("agora_channel_name", this->agora_channel_name_);
   this->get_parameter("agora_bot_uid", this->agora_bot_uid_);
+
+  int64_t audio_sample_rate = 48000;
+  int64_t audio_channels = 1;
+  this->get_parameter("audio_sample_rate", audio_sample_rate);
+  this->get_parameter("audio_channels", audio_channels);
+
+  if (audio_sample_rate <= 0 ||
+      audio_sample_rate > static_cast<int64_t>(UINT32_MAX) ||
+      audio_channels < 1 || audio_channels > 2 ||
+      !earth_rover_ros::valid_audio_format(
+          static_cast<uint32_t>(audio_sample_rate),
+          static_cast<uint8_t>(audio_channels),
+          static_cast<size_t>(audio_channels))) {
+    RCLCPP_ERROR(get_logger(),
+                 "Invalid audio configuration: audio_sample_rate=%ld, "
+                 "audio_channels=%ld",
+                 static_cast<long>(audio_sample_rate),
+                 static_cast<long>(audio_channels));
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+
+  this->audio_sample_rate_ = static_cast<uint32_t>(audio_sample_rate);
+  this->audio_channels_ = static_cast<uint8_t>(audio_channels);
 
   RCLCPP_INFO(get_logger(), "[%s] Configured", this->get_name());
 
@@ -87,12 +162,23 @@ EarthRoverMediaNode::on_activate(const rclcpp_lifecycle::State &) {
         CallbackReturn::ERROR;
   }
 
+  this->media_node_factory_ = this->agora_service_->createMediaNodeFactory();
+  if (!this->media_node_factory_) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "Failed to create Agora media node factory!");
+    this->agora_service_->release();
+    this->agora_service_ = nullptr;
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+
   // Create Agora connection
   agora::rtc::RtcConnectionConfiguration ccfg;
   ccfg.clientRoleType = agora::rtc::CLIENT_ROLE_BROADCASTER;
-  ccfg.autoSubscribeAudio = false;
+  ccfg.autoSubscribeAudio = true;
   ccfg.autoSubscribeVideo = true;
-  ccfg.enableAudioRecordingOrPlayout = false;
+  ccfg.enableAudioRecordingOrPlayout = true;
+  this->microphone_uid_filter_.reset();
   this->connection_ = this->agora_service_->createRtcConnection(ccfg);
   if (!this->connection_) {
     RCLCPP_ERROR(this->get_logger(), "Failed to creating Agora connection!");
@@ -117,6 +203,19 @@ EarthRoverMediaNode::on_activate(const rclcpp_lifecycle::State &) {
         "camera/rear/image_raw", 10);
   }
 
+  {
+    std::lock_guard<std::mutex> lock(this->audio_mutex_);
+    this->mic_pub_ =
+        this->create_publisher<earth_rover_msgs::msg::AudioChunk>("audio/mic",
+                                                                 10);
+    this->speaker_sub_ =
+        this->create_subscription<earth_rover_msgs::msg::AudioChunk>(
+            "audio/speaker", rclcpp::QoS(10),
+            [this](const earth_rover_msgs::msg::AudioChunk::SharedPtr msg) {
+              this->speaker_audio_callback(msg);
+            });
+  }
+
   auto *local_user = this->connection_->getLocalUser();
   if (local_user == nullptr) {
     RCLCPP_ERROR(this->get_logger(), "Failed to get Agora local user!");
@@ -131,6 +230,62 @@ EarthRoverMediaNode::on_activate(const rclcpp_lifecycle::State &) {
         CallbackReturn::ERROR;
   }
 
+  if (local_user->setPlaybackAudioFrameBeforeMixingParameters(
+          static_cast<size_t>(this->audio_channels_), this->audio_sample_rate_,
+          static_cast<int>(this->audio_sample_rate_ / 100)) < 0) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "Failed to set Agora audio frame parameters!");
+    local_user->unregisterVideoFrameObserver(this);
+    this->connection_->disconnect();
+    this->connection_ = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(this->image_mutex_);
+      this->front_image_pub_.reset();
+      this->rear_image_pub_.reset();
+    }
+    {
+      std::lock_guard<std::mutex> lock(this->audio_mutex_);
+      this->mic_pub_.reset();
+      this->speaker_sub_.reset();
+    }
+    this->media_node_factory_.reset();
+    this->agora_service_->release();
+    this->agora_service_ = nullptr;
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+
+  if (local_user->registerAudioFrameObserver(this) < 0) {
+    RCLCPP_ERROR(this->get_logger(),
+                 "Failed to register Agora audio frame observer!");
+    local_user->unregisterVideoFrameObserver(this);
+    this->connection_->disconnect();
+    this->connection_ = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(this->image_mutex_);
+      this->front_image_pub_.reset();
+      this->rear_image_pub_.reset();
+    }
+    {
+      std::lock_guard<std::mutex> lock(this->audio_mutex_);
+      this->mic_pub_.reset();
+      this->speaker_sub_.reset();
+    }
+    this->media_node_factory_.reset();
+    this->agora_service_->release();
+    this->agora_service_ = nullptr;
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(this->speaker_mutex_);
+    this->speaker_stop_ = false;
+    this->speaker_queue_.clear();
+  }
+  this->speaker_worker_ =
+      std::thread(&EarthRoverMediaNode::speaker_worker_loop, this);
+
   RCLCPP_INFO(this->get_logger(), "[%s] Activated", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
@@ -141,27 +296,7 @@ rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
 EarthRoverMediaNode::on_deactivate(const rclcpp_lifecycle::State &) {
 
   RCLCPP_INFO(this->get_logger(), "[%s] Deactivating...", this->get_name());
-
-  if (this->connection_) {
-    auto *local_user = this->connection_->getLocalUser();
-    if (local_user != nullptr) {
-      local_user->unregisterVideoFrameObserver(this);
-    }
-    this->connection_->disconnect();
-    this->connection_ = nullptr;
-  }
-
-  {
-    std::lock_guard<std::mutex> lock(this->image_mutex_);
-    this->front_image_pub_.reset();
-    this->rear_image_pub_.reset();
-  }
-
-  if (this->agora_service_) {
-    this->agora_service_->release();
-    this->agora_service_ = nullptr;
-  }
-
+  this->cleanup_agora_and_audio();
   RCLCPP_INFO(this->get_logger(), "[%s] Deactivated", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
@@ -182,6 +317,7 @@ rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn
 EarthRoverMediaNode::on_shutdown(const rclcpp_lifecycle::State &) {
 
   RCLCPP_INFO(this->get_logger(), "[%s] Shutting down...", this->get_name());
+  this->cleanup_agora_and_audio();
   RCLCPP_INFO(this->get_logger(), "[%s] Shuttered down", this->get_name());
 
   return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
@@ -240,4 +376,348 @@ void EarthRoverMediaNode::onFrame(const char *, agora::user_id_t remoteUid,
   image.step = static_cast<uint32_t>(rgb.width * 3);
   image.data = std::move(rgb.data);
   publisher->publish(image);
+}
+
+bool EarthRoverMediaNode::onPlaybackAudioFrameBeforeMixing(
+    const char *channelId, agora::media::base::user_id_t userId,
+    agora::media::IAudioFrameObserverBase::AudioFrame &audioFrame) {
+  (void)channelId;
+  if (userId == nullptr) {
+    return true;
+  }
+
+  bool accepted = false;
+  {
+    std::lock_guard<std::mutex> lock(this->audio_mutex_);
+    accepted = this->microphone_uid_filter_.accept(
+        userId, std::chrono::steady_clock::now());
+  }
+  if (!accepted) {
+    return true;
+  }
+
+  earth_rover_msgs::msg::AudioChunk chunk;
+  if (!earth_rover_ros::audio_frame_to_chunk(audioFrame, chunk)) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                         "Ignoring invalid Agora audio frame from UID: %s",
+                         userId);
+    return true;
+  }
+
+  chunk.header.stamp = this->now();
+  rclcpp::Publisher<earth_rover_msgs::msg::AudioChunk>::SharedPtr publisher;
+  {
+    std::lock_guard<std::mutex> lock(this->audio_mutex_);
+    publisher = this->mic_pub_;
+  }
+  if (publisher) {
+    publisher->publish(chunk);
+  }
+  return true;
+}
+
+bool EarthRoverMediaNode::onRecordAudioFrame(
+    const char *, agora::media::IAudioFrameObserverBase::AudioFrame &) {
+  return true;
+}
+
+bool EarthRoverMediaNode::onPlaybackAudioFrame(
+    const char *, agora::media::IAudioFrameObserverBase::AudioFrame &) {
+  return true;
+}
+
+bool EarthRoverMediaNode::onMixedAudioFrame(
+    const char *, agora::media::IAudioFrameObserverBase::AudioFrame &) {
+  return true;
+}
+
+bool EarthRoverMediaNode::onEarMonitoringAudioFrame(
+    agora::media::IAudioFrameObserverBase::AudioFrame &) {
+  return true;
+}
+
+int EarthRoverMediaNode::getObservedAudioFramePosition() {
+  return AUDIO_FRAME_POSITION_BEFORE_MIXING;
+}
+
+agora::media::IAudioFrameObserverBase::AudioParams
+EarthRoverMediaNode::getPlaybackAudioParams() {
+  return make_audio_params(this->audio_sample_rate_, this->audio_channels_);
+}
+
+agora::media::IAudioFrameObserverBase::AudioParams
+EarthRoverMediaNode::getRecordAudioParams() {
+  return make_audio_params(this->audio_sample_rate_, this->audio_channels_);
+}
+
+agora::media::IAudioFrameObserverBase::AudioParams
+EarthRoverMediaNode::getMixedAudioParams() {
+  return make_audio_params(this->audio_sample_rate_, this->audio_channels_);
+}
+
+agora::media::IAudioFrameObserverBase::AudioParams
+EarthRoverMediaNode::getEarMonitoringAudioParams() {
+  return make_audio_params(this->audio_sample_rate_, this->audio_channels_);
+}
+
+void EarthRoverMediaNode::speaker_audio_callback(
+    const earth_rover_msgs::msg::AudioChunk::SharedPtr msg) {
+  if (!msg) {
+    return;
+  }
+  if (!earth_rover_ros::audio_chunk_is_valid(*msg)) {
+    RCLCPP_WARN_THROTTLE(
+        this->get_logger(), *this->get_clock(), 5000,
+        "Ignoring invalid speaker audio chunk (rate=%u, channels=%u, "
+        "samples=%zu)",
+        static_cast<unsigned int>(msg->sample_rate),
+        static_cast<unsigned int>(msg->channels), msg->samples.size());
+    return;
+  }
+
+  bool pushed = false;
+  bool dropped_oldest = false;
+  {
+    std::lock_guard<std::mutex> lock(this->speaker_mutex_);
+    pushed = this->speaker_queue_.push(*msg, &dropped_oldest);
+  }
+  if (!pushed) {
+    RCLCPP_WARN_THROTTLE(
+        this->get_logger(), *this->get_clock(), 5000,
+        "Ignoring speaker audio chunk: format change while audio is queued "
+        "or queue rejected the chunk");
+    return;
+  }
+  if (dropped_oldest) {
+    RCLCPP_WARN_THROTTLE(
+        this->get_logger(), *this->get_clock(), 5000,
+        "Speaker audio buffer full; dropped oldest queued audio");
+  }
+  this->speaker_cv_.notify_one();
+}
+
+void EarthRoverMediaNode::stop_speaker_worker() {
+  {
+    std::lock_guard<std::mutex> lock(this->speaker_mutex_);
+    this->speaker_stop_ = true;
+  }
+  this->speaker_cv_.notify_all();
+  if (this->speaker_worker_.joinable()) {
+    this->speaker_worker_.join();
+  }
+}
+
+bool EarthRoverMediaNode::ensure_speaker_track() {
+  if (this->speaker_track_ && this->speaker_sender_) {
+    return true;
+  }
+  if (!this->connection_ || !this->media_node_factory_ ||
+      !this->agora_service_) {
+    return false;
+  }
+
+  auto *local_user = this->connection_->getLocalUser();
+  if (local_user == nullptr) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                         "Cannot publish speaker audio: no Agora local user");
+    return false;
+  }
+
+  this->speaker_sender_ = this->media_node_factory_->createAudioPcmDataSender();
+  if (!this->speaker_sender_) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                         "Failed to create Agora PCM audio sender");
+    return false;
+  }
+
+  this->speaker_track_ =
+      this->agora_service_->createCustomAudioTrack(this->speaker_sender_);
+  if (!this->speaker_track_) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                         "Failed to create Agora custom audio track");
+    this->speaker_sender_.reset();
+    return false;
+  }
+
+  if (local_user->publishAudio(this->speaker_track_) < 0) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                         "Failed to publish Agora speaker audio track");
+    this->speaker_track_.reset();
+    this->speaker_sender_.reset();
+    return false;
+  }
+  return true;
+}
+
+void EarthRoverMediaNode::unpublish_speaker_track() {
+  if (this->connection_ && this->speaker_track_) {
+    auto *local_user = this->connection_->getLocalUser();
+    if (local_user != nullptr) {
+      local_user->unpublishAudio(this->speaker_track_);
+    }
+  }
+  this->speaker_track_.reset();
+  this->speaker_sender_.reset();
+}
+
+void EarthRoverMediaNode::speaker_worker_loop() {
+  using Clock = std::chrono::steady_clock;
+  constexpr int kLeadFrames = 100;
+  constexpr int kTailFrames = 100;
+
+  while (true) {
+    uint32_t sample_rate = 0;
+    uint8_t channels = 0;
+    {
+      std::unique_lock<std::mutex> lock(this->speaker_mutex_);
+      this->speaker_cv_.wait(lock, [this] {
+        return this->speaker_stop_ || !this->speaker_queue_.empty();
+      });
+      if (this->speaker_stop_) {
+        return;
+      }
+      if (!this->speaker_queue_.front_format(sample_rate, channels)) {
+        continue;
+      }
+    }
+
+    if (!this->ensure_speaker_track()) {
+      std::unique_lock<std::mutex> lock(this->speaker_mutex_);
+      this->speaker_cv_.wait_for(
+          lock, std::chrono::milliseconds(100),
+          [this] { return this->speaker_stop_; });
+      if (this->speaker_stop_) {
+        return;
+      }
+      continue;
+    }
+
+    auto send_frame = [this](const std::vector<int16_t> &samples,
+                             uint32_t rate, uint8_t frame_channels,
+                             size_t samples_per_channel) -> bool {
+      if (!this->speaker_sender_) {
+        return false;
+      }
+      const auto now_ms =
+          std::chrono::duration_cast<std::chrono::milliseconds>(
+              std::chrono::system_clock::now().time_since_epoch())
+              .count();
+      const int result = this->speaker_sender_->sendAudioPcmData(
+          samples.data(), static_cast<uint32_t>(now_ms), now_ms,
+          samples_per_channel, agora::rtc::TWO_BYTES_PER_SAMPLE,
+          static_cast<size_t>(frame_channels), rate);
+      if (result < 0) {
+        RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                             "Failed to send speaker audio PCM data: %d",
+                             result);
+        return false;
+      }
+      return true;
+    };
+
+    auto next_tick = Clock::now();
+    auto pace = [&next_tick]() {
+      next_tick += std::chrono::milliseconds(10);
+      std::this_thread::sleep_until(next_tick);
+    };
+
+    const size_t samples_per_channel =
+        static_cast<size_t>(sample_rate / 100);
+    const size_t silence_samples = samples_per_channel * channels;
+    std::vector<int16_t> silence(silence_samples, 0);
+
+    bool stop_requested = false;
+    bool send_failed = false;
+    for (int i = 0; i < kLeadFrames; ++i) {
+      {
+        std::lock_guard<std::mutex> lock(this->speaker_mutex_);
+        if (this->speaker_stop_) {
+          stop_requested = true;
+          break;
+        }
+      }
+      if (!send_frame(silence, sample_rate, channels,
+                      samples_per_channel)) {
+        send_failed = true;
+        break;
+      }
+      pace();
+    }
+    if (stop_requested) {
+      return;
+    }
+    if (send_failed) {
+      this->unpublish_speaker_track();
+      std::lock_guard<std::mutex> lock(this->speaker_mutex_);
+      this->speaker_queue_.clear();
+      continue;
+    }
+
+    uint32_t last_rate = sample_rate;
+    uint8_t last_channels = channels;
+    std::vector<int16_t> last_silence = std::move(silence);
+    int tail_ticks = 0;
+
+    while (true) {
+      earth_rover_ros::PcmFrame frame;
+      bool have_frame = false;
+      {
+        std::unique_lock<std::mutex> lock(this->speaker_mutex_);
+        if (this->speaker_stop_) {
+          return;
+        }
+        have_frame = this->speaker_queue_.pop_10ms_frame(frame);
+        if (!have_frame && !this->speaker_queue_.empty()) {
+          this->speaker_cv_.wait_for(
+              lock, std::chrono::milliseconds(10), [this] {
+                return this->speaker_stop_ ||
+                       this->speaker_queue_.has_full_frame();
+              });
+          if (this->speaker_stop_) {
+            return;
+          }
+          have_frame = this->speaker_queue_.pop_10ms_frame(frame);
+          if (!have_frame) {
+            have_frame = this->speaker_queue_.pop_partial_frame(frame);
+          }
+        }
+      }
+
+      if (have_frame) {
+        tail_ticks = 0;
+        last_rate = frame.sample_rate;
+        last_channels = frame.channels;
+        const size_t spc = static_cast<size_t>(last_rate / 100);
+        const size_t expected_samples = spc * last_channels;
+        if (frame.samples.size() < expected_samples) {
+          frame.samples.resize(expected_samples, 0);
+        }
+        if (!send_frame(frame.samples, last_rate, last_channels, spc)) {
+          this->unpublish_speaker_track();
+          std::lock_guard<std::mutex> lock(this->speaker_mutex_);
+          this->speaker_queue_.clear();
+          break;
+        }
+        last_silence.assign(expected_samples, 0);
+      } else {
+        ++tail_ticks;
+        if (tail_ticks > kTailFrames) {
+          this->unpublish_speaker_track();
+          break;
+        }
+        const size_t spc = static_cast<size_t>(last_rate / 100);
+        const size_t expected_samples = spc * last_channels;
+        if (last_silence.size() != expected_samples) {
+          last_silence.assign(expected_samples, 0);
+        }
+        if (!send_frame(last_silence, last_rate, last_channels, spc)) {
+          this->unpublish_speaker_track();
+          std::lock_guard<std::mutex> lock(this->speaker_mutex_);
+          this->speaker_queue_.clear();
+          break;
+        }
+      }
+      pace();
+    }
+  }
 }

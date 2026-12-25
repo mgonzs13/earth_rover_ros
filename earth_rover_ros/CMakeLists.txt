@@ -48,6 +48,7 @@ install(TARGETS
 add_executable(earth_rover_media_node
   src/earth_rover_ros/earth_rover_media_node.cpp
   src/earth_rover_ros/video_frame_converter.cpp
+  src/earth_rover_ros/audio_utils.cpp
   src/earth_rover_media_main.cpp
 )
 target_link_libraries(earth_rover_media_node
@@ -94,6 +95,17 @@ if(BUILD_TESTING)
   )
   if(TARGET test_video_frame_converter)
     target_link_libraries(test_video_frame_converter agora_rtc_sdk)
+  endif()
+
+  ament_add_gtest(test_audio_utils
+    test/test_audio_utils.cpp
+    src/earth_rover_ros/audio_utils.cpp
+  )
+  if(TARGET test_audio_utils)
+    target_link_libraries(test_audio_utils
+      agora_rtc_sdk
+      ${earth_rover_msgs_TARGETS}
+    )
   endif()
 
   ament_add_gtest(test_control_utils

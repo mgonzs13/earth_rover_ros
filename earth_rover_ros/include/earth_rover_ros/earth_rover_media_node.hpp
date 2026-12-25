@@ -13,9 +13,14 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -23,18 +28,27 @@
 #include <rclcpp_lifecycle/lifecycle_node.hpp>
 #include <sensor_msgs/msg/image.hpp>
 
+#include <earth_rover_msgs/msg/audio_chunk.hpp>
+
 #include "agora_rtc_sdk/AgoraMediaBase.h"
 #include "agora_rtc_sdk/IAgoraService.h"
+#include "agora_rtc_sdk/NGIAgoraAudioTrack.h"
 #include "agora_rtc_sdk/NGIAgoraLocalUser.h"
+#include "agora_rtc_sdk/NGIAgoraMediaNode.h"
+#include "agora_rtc_sdk/NGIAgoraMediaNodeFactory.h"
 #include "agora_rtc_sdk/NGIAgoraRtcConnection.h"
 #include "agora_rtc_sdk/NGIAgoraVideoTrack.h"
+#include "earth_rover_ros/audio_utils.hpp"
 
-class EarthRoverMediaNode : public rclcpp_lifecycle::LifecycleNode,
-                            public agora::media::IVideoEncodedFrameObserver,
-                            public agora::rtc::IVideoFrameObserver2 {
+class EarthRoverMediaNode
+    : public rclcpp_lifecycle::LifecycleNode,
+      public agora::media::IVideoEncodedFrameObserver,
+      public agora::rtc::IVideoFrameObserver2,
+      public agora::media::IAudioFrameObserverBase {
 
 public:
   EarthRoverMediaNode();
+  ~EarthRoverMediaNode() override;
 
   /**
    * @brief Callback for the "configure" lifecycle transition.
@@ -98,7 +112,31 @@ public:
   void onFrame(const char *channelId, agora::user_id_t remoteUid,
                const agora::media::base::VideoFrame *frame) override;
 
+  bool onPlaybackAudioFrameBeforeMixing(
+      const char *channelId, agora::media::base::user_id_t userId,
+      AudioFrame &audioFrame) override;
+  bool onRecordAudioFrame(const char *channelId,
+                          AudioFrame &audioFrame) override;
+  bool onPlaybackAudioFrame(const char *channelId,
+                            AudioFrame &audioFrame) override;
+  bool onMixedAudioFrame(const char *channelId,
+                         AudioFrame &audioFrame) override;
+  bool onEarMonitoringAudioFrame(AudioFrame &audioFrame) override;
+  int getObservedAudioFramePosition() override;
+  AudioParams getPlaybackAudioParams() override;
+  AudioParams getRecordAudioParams() override;
+  AudioParams getMixedAudioParams() override;
+  AudioParams getEarMonitoringAudioParams() override;
+
 private:
+  void cleanup_agora_and_audio();
+  void speaker_audio_callback(
+      const earth_rover_msgs::msg::AudioChunk::SharedPtr msg);
+  void speaker_worker_loop();
+  void stop_speaker_worker();
+  bool ensure_speaker_track();
+  void unpublish_speaker_track();
+
   std::string agora_app_id_;
   std::string agora_user_id_;
   std::string agora_token_;
@@ -110,4 +148,21 @@ private:
   std::mutex image_mutex_;
   rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr front_image_pub_;
   rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr rear_image_pub_;
+
+  uint32_t audio_sample_rate_{48000};
+  uint8_t audio_channels_{1};
+  std::mutex audio_mutex_;
+  rclcpp::Publisher<earth_rover_msgs::msg::AudioChunk>::SharedPtr mic_pub_;
+  earth_rover_ros::MicrophoneUidFilter microphone_uid_filter_;
+
+  rclcpp::Subscription<earth_rover_msgs::msg::AudioChunk>::SharedPtr
+      speaker_sub_;
+  std::mutex speaker_mutex_;
+  std::condition_variable speaker_cv_;
+  earth_rover_ros::SpeakerPcmQueue speaker_queue_;
+  bool speaker_stop_{false};
+  std::thread speaker_worker_;
+  agora::agora_refptr<agora::rtc::IMediaNodeFactory> media_node_factory_;
+  agora::agora_refptr<agora::rtc::IAudioPcmDataSender> speaker_sender_;
+  agora::agora_refptr<agora::rtc::ILocalAudioTrack> speaker_track_;
 };

@@ -9,6 +9,7 @@ find_package(std_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Data.msg"
   "msg/RPMs.msg"
+  "msg/AudioChunk.msg"
 
   DEPENDENCIES std_msgs
 )
