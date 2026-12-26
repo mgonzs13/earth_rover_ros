@@ -32,10 +32,16 @@ struct OdometryPose {
 
 bool wheel_velocities_from_rpms(const std::vector<float> &rpms,
                                 double wheel_radius, double track_width,
-                                WheelVelocities &velocities);
+                                WheelVelocities &velocities,
+                                double yaw_scale = 1.0);
 
 OdometryPose integrate_odometry(const OdometryPose &pose,
                                 const WheelVelocities &velocities, double dt);
+
+OdometryPose integrate_odometry(const OdometryPose &pose,
+                                const WheelVelocities &previous_velocities,
+                                const WheelVelocities &current_velocities,
+                                double dt);
 
 bool valid_covariance_diagonal(const std::vector<double> &diagonal);
 

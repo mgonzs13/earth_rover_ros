@@ -31,10 +31,11 @@ double normalize_angle(double angle) {
 
 bool wheel_velocities_from_rpms(const std::vector<float> &rpms,
                                 double wheel_radius, double track_width,
-                                WheelVelocities &velocities) {
+                                WheelVelocities &velocities, double yaw_scale) {
 
   if (!std::isfinite(wheel_radius) || wheel_radius <= 0.0 ||
-      !std::isfinite(track_width) || track_width <= 0.0) {
+      !std::isfinite(track_width) || track_width <= 0.0 ||
+      !std::isfinite(yaw_scale) || yaw_scale < 0.0) {
     return false;
   }
 
@@ -69,7 +70,7 @@ bool wheel_velocities_from_rpms(const std::vector<float> &rpms,
       wheel_radius;
 
   velocities.linear = 0.5 * (left_speed + right_speed);
-  velocities.angular = (right_speed - left_speed) / track_width;
+  velocities.angular = yaw_scale * (right_speed - left_speed) / track_width;
   return true;
 }
 
@@ -90,6 +91,18 @@ OdometryPose integrate_odometry(const OdometryPose &pose,
   next.y = pose.y + delta_distance * std::sin(midpoint_yaw);
   next.yaw = normalize_angle(pose.yaw + delta_yaw);
   return next;
+}
+
+OdometryPose integrate_odometry(const OdometryPose &pose,
+                                const WheelVelocities &previous_velocities,
+                                const WheelVelocities &current_velocities,
+                                double dt) {
+  WheelVelocities midpoint_velocities;
+  midpoint_velocities.linear =
+      0.5 * (previous_velocities.linear + current_velocities.linear);
+  midpoint_velocities.angular =
+      0.5 * (previous_velocities.angular + current_velocities.angular);
+  return integrate_odometry(pose, midpoint_velocities, dt);
 }
 
 bool valid_covariance_diagonal(const std::vector<double> &diagonal) {

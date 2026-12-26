@@ -25,6 +25,9 @@ namespace {
 
 constexpr double kDefaultWheelRadius = 0.046965;
 constexpr double kDefaultTrackWidth = 0.148622;
+// Calibrated from the 61 s calibration bag against bias-corrected IMU yaw.
+// Effective skid-steer track width is kDefaultTrackWidth / kDefaultYawScale.
+constexpr double kDefaultYawScale = 0.23615316099519165;
 constexpr char kRpmsTopic[] = "rpms";
 constexpr char kOdomTopic[] = "odom";
 const std::vector<double> kDefaultPoseCovarianceDiagonal = {
@@ -39,6 +42,7 @@ EarthRoverOdometryNode::EarthRoverOdometryNode(
     : rclcpp::Node("earth_rover_odometry_node", options) {
   this->declare_parameter<double>("wheel_radius", kDefaultWheelRadius);
   this->declare_parameter<double>("track_width", kDefaultTrackWidth);
+  this->declare_parameter<double>("yaw_scale", kDefaultYawScale);
   this->declare_parameter<std::string>("odom_frame", "odom");
   this->declare_parameter<std::string>("base_frame", "base_footprint");
   this->declare_parameter<bool>("publish_tf", true);
@@ -49,6 +53,7 @@ EarthRoverOdometryNode::EarthRoverOdometryNode(
 
   this->wheel_radius_ = this->get_parameter("wheel_radius").as_double();
   this->track_width_ = this->get_parameter("track_width").as_double();
+  this->yaw_scale_ = this->get_parameter("yaw_scale").as_double();
   this->odom_frame_ = this->get_parameter("odom_frame").as_string();
   this->base_frame_ = this->get_parameter("base_frame").as_string();
   this->publish_tf_ = this->get_parameter("publish_tf").as_bool();
@@ -68,6 +73,11 @@ EarthRoverOdometryNode::EarthRoverOdometryNode(
                 "Invalid track_width parameter; using %.6f m",
                 kDefaultTrackWidth);
     this->track_width_ = kDefaultTrackWidth;
+  }
+  if (!std::isfinite(this->yaw_scale_) || this->yaw_scale_ < 0.0) {
+    RCLCPP_WARN(this->get_logger(), "Invalid yaw_scale parameter; using %.6f",
+                kDefaultYawScale);
+    this->yaw_scale_ = kDefaultYawScale;
   }
   if (this->odom_frame_.empty()) {
     RCLCPP_WARN(this->get_logger(),
@@ -104,18 +114,22 @@ EarthRoverOdometryNode::EarthRoverOdometryNode(
         std::make_unique<tf2_ros::TransformBroadcaster>(*this);
   }
 
-  RCLCPP_INFO(this->get_logger(),
-              "Wheel odometry ready: %s -> %s (wheel_radius=%.6f m, "
-              "track_width=%.6f m)",
-              this->odom_frame_.c_str(), this->base_frame_.c_str(),
-              this->wheel_radius_, this->track_width_);
+  const double effective_track_width =
+      this->yaw_scale_ > 0.0 ? this->track_width_ / this->yaw_scale_ : 0.0;
+  RCLCPP_INFO(
+      this->get_logger(),
+      "Wheel odometry ready: %s -> %s (wheel_radius=%.6f m, "
+      "track_width=%.6f m, yaw_scale=%.6f, effective_track_width=%.6f m)",
+      this->odom_frame_.c_str(), this->base_frame_.c_str(), this->wheel_radius_,
+      this->track_width_, this->yaw_scale_, effective_track_width);
 }
 
 void EarthRoverOdometryNode::rpms_callback(
     const earth_rover_msgs::msg::RPMs::SharedPtr msg) {
   earth_rover_ros::WheelVelocities velocities;
   if (!earth_rover_ros::wheel_velocities_from_rpms(
-          msg->rpms, this->wheel_radius_, this->track_width_, velocities)) {
+          msg->rpms, this->wheel_radius_, this->track_width_, velocities,
+          this->yaw_scale_)) {
     RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
                          "Ignoring RPM message with invalid wheel data");
     return;
@@ -138,11 +152,12 @@ void EarthRoverOdometryNode::rpms_callback(
       return;
     }
     if (dt > 0.0) {
-      this->pose_ =
-          earth_rover_ros::integrate_odometry(this->pose_, velocities, dt);
-      this->last_stamp_ = stamp;
+      this->pose_ = earth_rover_ros::integrate_odometry(
+          this->pose_, this->last_velocities_, velocities, dt);
     }
+    this->last_stamp_ = stamp;
   }
+  this->last_velocities_ = velocities;
 
   this->publish_odometry(stamp, velocities);
 }

@@ -45,7 +45,8 @@ ros2 service call /set_lamp std_srvs/srv/SetBool "{data: true}"
 
 ### Odometry and localization
 
-- `earth_rover_odometry_node` converts `/rpms` (two or four wheel RPM samples) into wheel odometry on `/odom` by default; the bringup launch remaps the output to `/wheel/odom` and disables its TF.
+- `earth_rover_odometry_node` converts `/rpms` (two or four wheel RPM samples) into wheel odometry on `/odom` by default; the bringup launch remaps the output to `/wheel/odom` and disables its TF. It uses the CAD wheel radius (`0.046965 m`) and track width (`0.148622 m`), trapezoidal velocity integration between samples, and a calibrated `yaw_scale` (default `0.23615316099519165`) to correct skid-steer heading drift.
+- The translational scale still uses the CAD wheel radius; calibrating linear distance requires a measured straight-line run to refine `wheel_radius`.
 - `earth_rover_imu_calibrator` subscribes to `/imu` and publishes `/imu/calibrated` with the configured yaw bias removed and yaw-rate covariance applied.
 - The `robot_localization` EKF fuses body-frame velocity from `/wheel/odom` with yaw rate from `/imu/calibrated` and publishes the fused `/odom` topic plus the `odom` to `base_footprint` TF.
 - You can start just the localization stack with `ros2 launch earth_rover_localization ekf.launch.py` when `/wheel/odom` and `/imu/calibrated` are already available.

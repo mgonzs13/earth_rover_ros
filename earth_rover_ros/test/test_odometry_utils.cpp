@@ -38,11 +38,10 @@ TEST(OdometryUtils, ConvertsEqualSideRpmsToStraightMotion) {
   const std::vector<float> rpms = {100.0f, 100.0f, 100.0f, 100.0f};
 
   WheelVelocities velocities;
-  ASSERT_TRUE(wheel_velocities_from_rpms(rpms, kWheelRadius, kTrackWidth,
-                                         velocities));
+  ASSERT_TRUE(
+      wheel_velocities_from_rpms(rpms, kWheelRadius, kTrackWidth, velocities));
 
-  const double expected_linear =
-      100.0 * kRpmToRadPerSec * kWheelRadius;
+  const double expected_linear = 100.0 * kRpmToRadPerSec * kWheelRadius;
   EXPECT_NEAR(velocities.linear, expected_linear, 1e-9);
   EXPECT_NEAR(velocities.angular, 0.0, 1e-9);
 }
@@ -53,10 +52,10 @@ TEST(OdometryUtils, AveragesLeftAndRightWheelPairs) {
 
   WheelVelocities four_wheel;
   WheelVelocities two_wheel;
-  ASSERT_TRUE(wheel_velocities_from_rpms(
-      four_wheel_rpms, kWheelRadius, kTrackWidth, four_wheel));
-  ASSERT_TRUE(wheel_velocities_from_rpms(
-      two_wheel_rpms, kWheelRadius, kTrackWidth, two_wheel));
+  ASSERT_TRUE(wheel_velocities_from_rpms(four_wheel_rpms, kWheelRadius,
+                                         kTrackWidth, four_wheel));
+  ASSERT_TRUE(wheel_velocities_from_rpms(two_wheel_rpms, kWheelRadius,
+                                         kTrackWidth, two_wheel));
 
   const double left = 100.0 * kRpmToRadPerSec * kWheelRadius;
   const double right = 50.0 * kRpmToRadPerSec * kWheelRadius;
@@ -73,8 +72,8 @@ TEST(OdometryUtils, TurnsLeftWhenTheRightSideIsFaster) {
   const std::vector<float> rpms = {50.0f, 100.0f, 50.0f, 100.0f};
 
   WheelVelocities velocities;
-  ASSERT_TRUE(wheel_velocities_from_rpms(rpms, kWheelRadius, kTrackWidth,
-                                         velocities));
+  ASSERT_TRUE(
+      wheel_velocities_from_rpms(rpms, kWheelRadius, kTrackWidth, velocities));
 
   const double left = 50.0 * kRpmToRadPerSec * kWheelRadius;
   const double right = 100.0 * kRpmToRadPerSec * kWheelRadius;
@@ -82,15 +81,27 @@ TEST(OdometryUtils, TurnsLeftWhenTheRightSideIsFaster) {
   EXPECT_GT(velocities.angular, 0.0);
 }
 
+TEST(OdometryUtils, AppliesSkidSteerYawScaleToAngularVelocity) {
+  const std::vector<float> rpms = {50.0f, 100.0f, 50.0f, 100.0f};
+
+  WheelVelocities velocities;
+  ASSERT_TRUE(wheel_velocities_from_rpms(rpms, kWheelRadius, kTrackWidth,
+                                         velocities, 0.25));
+
+  const double left = 50.0 * kRpmToRadPerSec * kWheelRadius;
+  const double right = 100.0 * kRpmToRadPerSec * kWheelRadius;
+  EXPECT_NEAR(velocities.linear, 0.5 * (left + right), 1e-9);
+  EXPECT_NEAR(velocities.angular, 0.25 * (right - left) / kTrackWidth, 1e-9);
+}
+
 TEST(OdometryUtils, HandlesReverseMotion) {
   const std::vector<float> rpms = {-50.0f, -50.0f, -50.0f, -50.0f};
 
   WheelVelocities velocities;
-  ASSERT_TRUE(wheel_velocities_from_rpms(rpms, kWheelRadius, kTrackWidth,
-                                         velocities));
+  ASSERT_TRUE(
+      wheel_velocities_from_rpms(rpms, kWheelRadius, kTrackWidth, velocities));
 
-  const double expected_linear =
-      -50.0 * kRpmToRadPerSec * kWheelRadius;
+  const double expected_linear = -50.0 * kRpmToRadPerSec * kWheelRadius;
   EXPECT_NEAR(velocities.linear, expected_linear, 1e-9);
   EXPECT_NEAR(velocities.angular, 0.0, 1e-9);
 }
@@ -98,8 +109,8 @@ TEST(OdometryUtils, HandlesReverseMotion) {
 TEST(OdometryUtils, RejectsInvalidRpmsAndGeometry) {
   WheelVelocities velocities;
 
-  EXPECT_FALSE(wheel_velocities_from_rpms({}, kWheelRadius, kTrackWidth,
-                                          velocities));
+  EXPECT_FALSE(
+      wheel_velocities_from_rpms({}, kWheelRadius, kTrackWidth, velocities));
   EXPECT_FALSE(wheel_velocities_from_rpms({1.0f}, kWheelRadius, kTrackWidth,
                                           velocities));
   EXPECT_FALSE(wheel_velocities_from_rpms({1.0f, 2.0f, 3.0f}, kWheelRadius,
@@ -107,16 +118,21 @@ TEST(OdometryUtils, RejectsInvalidRpmsAndGeometry) {
   EXPECT_FALSE(wheel_velocities_from_rpms(
       {1.0f, std::numeric_limits<float>::quiet_NaN()}, kWheelRadius,
       kTrackWidth, velocities));
-  EXPECT_FALSE(wheel_velocities_from_rpms(
-      {1.0f, std::numeric_limits<float>::infinity()}, kWheelRadius,
-      kTrackWidth, velocities));
-  EXPECT_FALSE(wheel_velocities_from_rpms({1.0f, 1.0f}, 0.0, kTrackWidth,
-                                          velocities));
-  EXPECT_FALSE(wheel_velocities_from_rpms({1.0f, 1.0f}, kWheelRadius, 0.0,
-                                          velocities));
+  EXPECT_FALSE(
+      wheel_velocities_from_rpms({1.0f, std::numeric_limits<float>::infinity()},
+                                 kWheelRadius, kTrackWidth, velocities));
+  EXPECT_FALSE(
+      wheel_velocities_from_rpms({1.0f, 1.0f}, 0.0, kTrackWidth, velocities));
+  EXPECT_FALSE(
+      wheel_velocities_from_rpms({1.0f, 1.0f}, kWheelRadius, 0.0, velocities));
   EXPECT_FALSE(wheel_velocities_from_rpms(
       {1.0f, 1.0f}, std::numeric_limits<double>::quiet_NaN(), kTrackWidth,
       velocities));
+  EXPECT_FALSE(wheel_velocities_from_rpms({1.0f, 1.0f}, kWheelRadius,
+                                          kTrackWidth, velocities, -0.1));
+  EXPECT_FALSE(wheel_velocities_from_rpms(
+      {1.0f, 1.0f}, kWheelRadius, kTrackWidth, velocities,
+      std::numeric_limits<double>::quiet_NaN()));
 }
 
 TEST(OdometryUtils, IntegratesStraightMotion) {
@@ -152,6 +168,18 @@ TEST(OdometryUtils, WrapsYawIntoMinusPiToPi) {
   EXPECT_NEAR(result.y, 0.0, 1e-12);
 }
 
+TEST(OdometryUtils, IntegratesWithTrapezoidalVelocities) {
+  const OdometryPose start{0.0, 0.0, 0.0};
+  const WheelVelocities previous{1.0, 0.0};
+  const WheelVelocities current{2.0, 2.0};
+
+  const OdometryPose result = integrate_odometry(start, previous, current, 0.5);
+
+  EXPECT_NEAR(result.x, 0.75 * std::cos(0.25), 1e-12);
+  EXPECT_NEAR(result.y, 0.75 * std::sin(0.25), 1e-12);
+  EXPECT_NEAR(result.yaw, 0.5, 1e-12);
+}
+
 TEST(OdometryUtils, IgnoresNonPositiveOrInvalidTimesteps) {
   const OdometryPose start{0.2, 0.3, 0.4};
   const WheelVelocities velocities{1.0, 1.0};
@@ -183,11 +211,11 @@ TEST(OdometryUtils, ValidatesCovarianceDiagonal) {
   EXPECT_TRUE(valid_covariance_diagonal(
       {0.001, 0.001, 1000000.0, 1000000.0, 1000000.0, 0.01}));
   EXPECT_FALSE(valid_covariance_diagonal({0.001, 0.001, 0.001}));
-  EXPECT_FALSE(valid_covariance_diagonal(
-      {0.001, 0.001, 0.001, 0.001, 0.001, -0.01}));
-  EXPECT_FALSE(valid_covariance_diagonal(
-      {0.001, 0.001, 0.001, 0.001, 0.001,
-       std::numeric_limits<double>::quiet_NaN()}));
+  EXPECT_FALSE(
+      valid_covariance_diagonal({0.001, 0.001, 0.001, 0.001, 0.001, -0.01}));
+  EXPECT_FALSE(
+      valid_covariance_diagonal({0.001, 0.001, 0.001, 0.001, 0.001,
+                                 std::numeric_limits<double>::quiet_NaN()}));
 }
 
 } // namespace

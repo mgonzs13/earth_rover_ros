@@ -39,6 +39,7 @@ private:
 
   double wheel_radius_{0.046965};
   double track_width_{0.148622};
+  double yaw_scale_{0.23615316099519165};
   std::string odom_frame_{"odom"};
   std::string base_frame_{"base_footprint"};
   bool publish_tf_{true};
@@ -50,6 +51,7 @@ private:
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
 
   earth_rover_ros::OdometryPose pose_;
+  earth_rover_ros::WheelVelocities last_velocities_;
   rclcpp::Time last_stamp_{0, 0, RCL_ROS_TIME};
   bool has_last_stamp_{false};
 };
