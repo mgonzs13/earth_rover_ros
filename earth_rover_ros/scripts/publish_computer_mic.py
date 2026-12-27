@@ -135,8 +135,7 @@ def main():
                 break
     except FileNotFoundError:
         print(
-            "Could not find `arecord`. Install alsa-utils or pass a valid "
-            "--device.",
+            "Could not find `arecord`. Install alsa-utils or pass a valid " "--device.",
             file=sys.stderr,
         )
         return 1
