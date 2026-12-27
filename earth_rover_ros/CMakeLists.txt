@@ -10,6 +10,7 @@ include_directories(include)
 # find dependencies
 find_package(ament_cmake REQUIRED)
 find_package(agora_sdk_vendor REQUIRED)
+find_package(nlohmann_json REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(std_msgs REQUIRED)
@@ -31,6 +32,7 @@ add_executable(earth_rover_node
 )
 target_link_libraries(earth_rover_node
   agora_sdk_vendor::rtm_sdk
+  nlohmann_json::nlohmann_json
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   ${std_msgs_TARGETS}
@@ -53,6 +55,7 @@ add_executable(earth_rover_media_node
 )
 target_link_libraries(earth_rover_media_node
   agora_sdk_vendor::rtc_sdk
+  nlohmann_json::nlohmann_json
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   ament_index_cpp::ament_index_cpp
@@ -130,6 +133,7 @@ if(BUILD_TESTING)
   if(TARGET test_earth_rover_media_node)
     target_link_libraries(test_earth_rover_media_node
       agora_sdk_vendor::rtc_sdk
+      nlohmann_json::nlohmann_json
       rclcpp::rclcpp
       rclcpp_lifecycle::rclcpp_lifecycle
       ament_index_cpp::ament_index_cpp
@@ -157,11 +161,21 @@ if(BUILD_TESTING)
     test/test_control_utils.cpp
     src/earth_rover_ros/control_utils.cpp
   )
+  if(TARGET test_control_utils)
+    target_link_libraries(test_control_utils
+      nlohmann_json::nlohmann_json
+    )
+  endif()
 
   ament_add_gtest(test_telemetry_utils
     test/test_telemetry_utils.cpp
     src/earth_rover_ros/telemetry_utils.cpp
   )
+  if(TARGET test_telemetry_utils)
+    target_link_libraries(test_telemetry_utils
+      nlohmann_json::nlohmann_json
+    )
+  endif()
 
   ament_add_gtest(test_odometry_utils
     test/test_odometry_utils.cpp
