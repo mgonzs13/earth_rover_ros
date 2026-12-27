@@ -5,14 +5,11 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-include_directories(
-  include
-  include/agora_rtc_sdk
-)
-link_directories(${CMAKE_SOURCE_DIR}/lib/)
+include_directories(include)
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(agora_sdk_vendor REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(std_msgs REQUIRED)
@@ -33,7 +30,7 @@ add_executable(earth_rover_node
   src/earth_rover_main.cpp
 )
 target_link_libraries(earth_rover_node
-  agora_rtm_sdk
+  agora_sdk_vendor::rtm_sdk
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   ${std_msgs_TARGETS}
@@ -55,7 +52,7 @@ add_executable(earth_rover_media_node
   src/earth_rover_media_main.cpp
 )
 target_link_libraries(earth_rover_media_node
-  agora_rtc_sdk
+  agora_sdk_vendor::rtc_sdk
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   ament_index_cpp::ament_index_cpp
@@ -94,10 +91,6 @@ install(PROGRAMS
   DESTINATION lib/${PROJECT_NAME}
 )
 
-install(DIRECTORY lib/
-  DESTINATION lib/
-)
-
 install(DIRECTORY config
   DESTINATION share/${PROJECT_NAME}
 )
@@ -109,7 +102,7 @@ if(BUILD_TESTING)
     src/earth_rover_ros/video_frame_converter.cpp
   )
   if(TARGET test_video_frame_converter)
-    target_link_libraries(test_video_frame_converter agora_rtc_sdk)
+    target_link_libraries(test_video_frame_converter agora_sdk_vendor::rtc_sdk)
   endif()
 
   ament_add_gtest(test_camera_utils
@@ -136,7 +129,7 @@ if(BUILD_TESTING)
   )
   if(TARGET test_earth_rover_media_node)
     target_link_libraries(test_earth_rover_media_node
-      agora_rtc_sdk
+      agora_sdk_vendor::rtc_sdk
       rclcpp::rclcpp
       rclcpp_lifecycle::rclcpp_lifecycle
       ament_index_cpp::ament_index_cpp
@@ -155,7 +148,7 @@ if(BUILD_TESTING)
   )
   if(TARGET test_audio_utils)
     target_link_libraries(test_audio_utils
-      agora_rtc_sdk
+      agora_sdk_vendor::rtc_sdk
       ${earth_rover_msgs_TARGETS}
     )
   endif()

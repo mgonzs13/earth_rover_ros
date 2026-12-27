@@ -14,6 +14,12 @@ colcon build --symlink-install
 source install/setup.bash
 ```
 
+### Agora SDK
+
+This repository does not redistribute Agora's proprietary SDK. The `agora_sdk_vendor` package downloads the pinned Agora RTC `4.4.32` and RTM `2.2.4` Linux x86_64 archives from Agora during the build and installs them into your local workspace install tree. Using the SDK requires accepting the [Agora SDK License Agreement](https://www.agora.io/en/sdk-licence-agreement/); do not redistribute the downloaded archives or installed SDK files.
+
+For an offline build, download the archives yourself and pass their paths via `-DAGORA_RTC_ARCHIVE=...` and `-DAGORA_RTM_ARCHIVE=...` to CMake. See `agora_sdk_vendor/README.md` for details.
+
 ## Usage
 
 Launch the real robot with your FrodoBots SDK API token and bot slug:
