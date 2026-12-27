@@ -1,17 +1,16 @@
 // Copyright (C) 2025 Miguel Ángel González Santamarta
 //
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, either version 3 of the License, or
-// (at your option) any later version.
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
 //
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License for more details.
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
-// You should have received a copy of the GNU General Public License
-// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 #include <gtest/gtest.h>
 
@@ -98,15 +97,15 @@ protected:
 TEST_F(EarthRoverMediaNodeTest, ConfiguresWithoutCameraInfoFiles) {
   auto node = std::make_shared<EarthRoverMediaNode>();
 
-  EXPECT_EQ(node->on_configure(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+  EXPECT_EQ(node->on_configure(rclcpp_lifecycle::State()),
+            CallbackReturn::SUCCESS);
 }
 
 TEST_F(EarthRoverMediaNodeTest, DefaultsToPackageConfigDirectory) {
   auto node = std::make_shared<EarthRoverMediaNode>();
   std::string front_path;
   std::string rear_path;
-  ASSERT_TRUE(
-      node->get_parameter("front_camera_info_url", front_path));
+  ASSERT_TRUE(node->get_parameter("front_camera_info_url", front_path));
   ASSERT_TRUE(node->get_parameter("rear_camera_info_url", rear_path));
 
   const auto config_dir =
@@ -119,9 +118,9 @@ TEST_F(EarthRoverMediaNodeTest, DefaultsToPackageConfigDirectory) {
 
 TEST_F(EarthRoverMediaNodeTest, DisablesMissingFrontCameraInfoFile) {
   auto node = std::make_shared<EarthRoverMediaNode>();
-  const auto set_result = node->set_parameter(rclcpp::Parameter(
-      "front_camera_info_url",
-      "/tmp/earth_rover_missing_front_camera_info.yaml"));
+  const auto set_result = node->set_parameter(
+      rclcpp::Parameter("front_camera_info_url",
+                        "/tmp/earth_rover_missing_front_camera_info.yaml"));
   ASSERT_TRUE(set_result.successful);
 
   EXPECT_EQ(node->on_configure(rclcpp_lifecycle::State()),
@@ -130,9 +129,9 @@ TEST_F(EarthRoverMediaNodeTest, DisablesMissingFrontCameraInfoFile) {
 
 TEST_F(EarthRoverMediaNodeTest, DisablesMissingRearCameraInfoFile) {
   auto node = std::make_shared<EarthRoverMediaNode>();
-  const auto set_result = node->set_parameter(rclcpp::Parameter(
-      "rear_camera_info_url",
-      "/tmp/earth_rover_missing_rear_camera_info.yaml"));
+  const auto set_result = node->set_parameter(
+      rclcpp::Parameter("rear_camera_info_url",
+                        "/tmp/earth_rover_missing_rear_camera_info.yaml"));
   ASSERT_TRUE(set_result.successful);
 
   EXPECT_EQ(node->on_configure(rclcpp_lifecycle::State()),
@@ -143,14 +142,13 @@ TEST_F(EarthRoverMediaNodeTest, ConfiguresWithValidCameraInfoFiles) {
   TempCalibrationFile front_file(kCalibrationYaml);
   TempCalibrationFile rear_file(kCalibrationYaml);
   auto node = std::make_shared<EarthRoverMediaNode>();
-  ASSERT_TRUE(node
-                  ->set_parameter(rclcpp::Parameter(
-                      "front_camera_info_url", front_file.path()))
+  ASSERT_TRUE(node->set_parameter(rclcpp::Parameter("front_camera_info_url",
+                                                    front_file.path()))
                   .successful);
-  ASSERT_TRUE(node
-                  ->set_parameter(rclcpp::Parameter(
-                      "rear_camera_info_url", "file://" + rear_file.path()))
-                  .successful);
+  ASSERT_TRUE(
+      node->set_parameter(rclcpp::Parameter("rear_camera_info_url",
+                                            "file://" + rear_file.path()))
+          .successful);
 
   EXPECT_EQ(node->on_configure(rclcpp_lifecycle::State()),
             CallbackReturn::SUCCESS);
@@ -164,12 +162,12 @@ TEST_F(EarthRoverMediaNodeTest, RejectsUncalibratedCameraInfoFile) {
       "distortion_model: plumb_bob\ndistortion_coefficients:\n"
       "  rows: 1\n  cols: 5\n  data: [0.0, 0.0, 0.0, 0.0, 0.0]\n");
   auto node = std::make_shared<EarthRoverMediaNode>();
-  ASSERT_TRUE(node
-                  ->set_parameter(
+  ASSERT_TRUE(node->set_parameter(
                       rclcpp::Parameter("front_camera_info_url", file.path()))
                   .successful);
 
-  EXPECT_EQ(node->on_configure(rclcpp_lifecycle::State()), CallbackReturn::ERROR);
+  EXPECT_EQ(node->on_configure(rclcpp_lifecycle::State()),
+            CallbackReturn::ERROR);
 }
 
 TEST_F(EarthRoverMediaNodeTest, RejectsInvalidRearCameraInfoFile) {
@@ -180,12 +178,12 @@ TEST_F(EarthRoverMediaNodeTest, RejectsInvalidRearCameraInfoFile) {
       "distortion_model: plumb_bob\ndistortion_coefficients:\n"
       "  rows: 1\n  cols: 5\n  data: [0.0, 0.0, 0.0, 0.0, 0.0]\n");
   auto node = std::make_shared<EarthRoverMediaNode>();
-  ASSERT_TRUE(node
-                  ->set_parameter(
+  ASSERT_TRUE(node->set_parameter(
                       rclcpp::Parameter("rear_camera_info_url", file.path()))
                   .successful);
 
-  EXPECT_EQ(node->on_configure(rclcpp_lifecycle::State()), CallbackReturn::ERROR);
+  EXPECT_EQ(node->on_configure(rclcpp_lifecycle::State()),
+            CallbackReturn::ERROR);
 }
 
 } // namespace

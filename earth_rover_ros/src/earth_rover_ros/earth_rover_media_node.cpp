@@ -1,17 +1,16 @@
 // Copyright (C) 2025 Miguel Ángel González Santamarta
 //
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, either version 3 of the License, or
-// (at your option) any later version.
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
 //
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License for more details.
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
-// You should have received a copy of the GNU General Public License
-// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 #include <algorithm>
 #include <cstring>
@@ -80,8 +79,7 @@ EarthRoverMediaNode::EarthRoverMediaNode()
   this->declare_parameter<int64_t>("audio_channels", 1);
 
   this->declare_parameter<std::string>(
-      "front_camera_info_url",
-      camera_info_config_path("front_camera.yaml"));
+      "front_camera_info_url", camera_info_config_path("front_camera.yaml"));
   this->declare_parameter<std::string>(
       "rear_camera_info_url", camera_info_config_path("rear_camera.yaml"));
 
@@ -301,9 +299,8 @@ EarthRoverMediaNode::on_activate(const rclcpp_lifecycle::State &) {
 
   {
     std::lock_guard<std::mutex> lock(this->audio_mutex_);
-    this->mic_pub_ =
-        this->create_publisher<earth_rover_msgs::msg::AudioChunk>("audio/mic",
-                                                                 10);
+    this->mic_pub_ = this->create_publisher<earth_rover_msgs::msg::AudioChunk>(
+        "audio/mic", 10);
     this->speaker_sub_ =
         this->create_subscription<earth_rover_msgs::msg::AudioChunk>(
             "audio/speaker", rclcpp::QoS(10),
@@ -712,17 +709,16 @@ void EarthRoverMediaNode::speaker_worker_loop() {
 
     if (!this->ensure_speaker_track()) {
       std::unique_lock<std::mutex> lock(this->speaker_mutex_);
-      this->speaker_cv_.wait_for(
-          lock, std::chrono::milliseconds(100),
-          [this] { return this->speaker_stop_; });
+      this->speaker_cv_.wait_for(lock, std::chrono::milliseconds(100),
+                                 [this] { return this->speaker_stop_; });
       if (this->speaker_stop_) {
         return;
       }
       continue;
     }
 
-    auto send_frame = [this](const std::vector<int16_t> &samples,
-                             uint32_t rate, uint8_t frame_channels,
+    auto send_frame = [this](const std::vector<int16_t> &samples, uint32_t rate,
+                             uint8_t frame_channels,
                              size_t samples_per_channel) -> bool {
       if (!this->speaker_sender_) {
         return false;
@@ -750,8 +746,7 @@ void EarthRoverMediaNode::speaker_worker_loop() {
       std::this_thread::sleep_until(next_tick);
     };
 
-    const size_t samples_per_channel =
-        static_cast<size_t>(sample_rate / 100);
+    const size_t samples_per_channel = static_cast<size_t>(sample_rate / 100);
     const size_t silence_samples = samples_per_channel * channels;
     std::vector<int16_t> silence(silence_samples, 0);
 
@@ -765,8 +760,7 @@ void EarthRoverMediaNode::speaker_worker_loop() {
           break;
         }
       }
-      if (!send_frame(silence, sample_rate, channels,
-                      samples_per_channel)) {
+      if (!send_frame(silence, sample_rate, channels, samples_per_channel)) {
         send_failed = true;
         break;
       }

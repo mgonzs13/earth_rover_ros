@@ -1,17 +1,16 @@
 // Copyright (C) 2025 Miguel Ángel González Santamarta
 //
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, either version 3 of the License, or
-// (at your option) any later version.
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
 //
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License for more details.
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
-// You should have received a copy of the GNU General Public License
-// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 #include <gtest/gtest.h>
 
@@ -53,10 +52,9 @@ projection_matrix:
 class TempCalibrationFile {
 public:
   explicit TempCalibrationFile(const std::string &contents) {
-    const auto path =
-        std::filesystem::temp_directory_path() /
-        ("earth_rover_camera_info_" + std::to_string(getpid()) + "_" +
-         std::to_string(counter_++) + ".yaml");
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("earth_rover_camera_info_" + std::to_string(getpid()) +
+                       "_" + std::to_string(counter_++) + ".yaml");
     this->path_ = path.string();
     std::ofstream output(this->path_);
     output << contents;
@@ -128,9 +126,8 @@ TEST(CameraInfoUtils, PreparesCalibrationWithImageHeaderAndSize) {
   stamp.nanosec = 456;
   sensor_msgs::msg::CameraInfo prepared;
 
-  ASSERT_TRUE(prepare_camera_info(calibration, stamp,
-                                  "front_camera_optical_frame", 1024, 576,
-                                  prepared));
+  ASSERT_TRUE(prepare_camera_info(
+      calibration, stamp, "front_camera_optical_frame", 1024, 576, prepared));
 
   EXPECT_EQ(prepared.header.stamp.sec, 123);
   EXPECT_EQ(prepared.header.stamp.nanosec, 456u);
@@ -150,12 +147,10 @@ TEST(CameraInfoUtils, RejectsCalibrationForDifferentImageSize) {
 
   builtin_interfaces::msg::Time stamp;
   sensor_msgs::msg::CameraInfo prepared;
-  EXPECT_FALSE(prepare_camera_info(calibration, stamp,
-                                   "rear_camera_optical_frame", 480, 270,
-                                   prepared));
-  EXPECT_FALSE(
-      prepare_camera_info(calibration, stamp, "front_camera_optical_frame", 0,
-                          576, prepared));
+  EXPECT_FALSE(prepare_camera_info(
+      calibration, stamp, "rear_camera_optical_frame", 480, 270, prepared));
+  EXPECT_FALSE(prepare_camera_info(
+      calibration, stamp, "front_camera_optical_frame", 0, 576, prepared));
 }
 
 TEST(CameraInfoUtils, RejectsUncalibratedCameraInfo) {
@@ -168,9 +163,8 @@ TEST(CameraInfoUtils, RejectsUncalibratedCameraInfo) {
 
   builtin_interfaces::msg::Time stamp;
   sensor_msgs::msg::CameraInfo prepared;
-  EXPECT_FALSE(prepare_camera_info(calibration, stamp,
-                                   "front_camera_optical_frame", 1024, 576,
-                                   prepared));
+  EXPECT_FALSE(prepare_camera_info(
+      calibration, stamp, "front_camera_optical_frame", 1024, 576, prepared));
 }
 
 } // namespace

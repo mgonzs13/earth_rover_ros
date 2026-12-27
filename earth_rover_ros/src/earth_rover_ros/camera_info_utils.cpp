@@ -1,17 +1,16 @@
 // Copyright (C) 2025 Miguel Ángel González Santamarta
 //
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, either version 3 of the License, or
-// (at your option) any later version.
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
 //
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License for more details.
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
-// You should have received a copy of the GNU General Public License
-// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
 #include "earth_rover_ros/camera_info_utils.hpp"
 
@@ -61,8 +60,7 @@ bool prepare_camera_info(const sensor_msgs::msg::CameraInfo &calibration,
                          const std::string &frame_id, uint32_t image_width,
                          uint32_t image_height,
                          sensor_msgs::msg::CameraInfo &info) {
-  if (!valid_camera_info(calibration) ||
-      calibration.width != image_width ||
+  if (!valid_camera_info(calibration) || calibration.width != image_width ||
       calibration.height != image_height) {
     return false;
   }
