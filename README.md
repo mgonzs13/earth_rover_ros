@@ -26,6 +26,8 @@ The launch file requests Agora RTC/RTM credentials from the FrodoBots API at sta
 
 Available launch arguments are `sdk_api_token` (FrodoBots API token), `bot_slug` (bot slug), and `robot_version` (`old` or `new` hardware revision, default `old`).
 
+Camera calibration is loaded automatically from `earth_rover_ros/config/front_camera.yaml` and `earth_rover_ros/config/rear_camera.yaml` (installed into the package share directory). If a file is absent, `CameraInfo` publication for that camera is disabled; if a file exists but is malformed or uncalibrated, `earth_rover_media_node` fails configuration.
+
 The launch starts `robot_state_publisher`, `joint_state_publisher`, `earth_rover_node`, `earth_rover_media_node`, `earth_rover_odometry_node`, and the localization stack.
 
 ### Control and telemetry
@@ -34,6 +36,7 @@ The launch starts `robot_state_publisher`, `joint_state_publisher`, `earth_rover
 - `/set_lamp` (`std_srvs/srv/SetBool`): service provided by `earth_rover_node` to turn the lamp on or off.
 - `/battery`, `/imu`, `/mag`, `/gps`, `/rpms`, `/data`: telemetry published by `earth_rover_node`. Header timestamps use the rover capture timestamp when present: per-sample timestamps for IMU, magnetometer and RPM records, and the packet timestamp for battery, GPS and `Data`. Local receive time is used only when the rover value is missing or invalid.
 - `/camera/front/image_raw`, `/camera/rear/image_raw`: camera images published by `earth_rover_media_node` in `front_camera_optical_frame` and `rear_camera_optical_frame` (z forward, x right, y down). These carry local receipt time because the Agora RTC receive path does not expose rover capture timestamps.
+- `/camera/front/camera_info`, `/camera/rear/camera_info`: `sensor_msgs/msg/CameraInfo` published when the corresponding YAML file exists in the package `config` directory. Each message copies the loaded calibration and uses the same timestamp and optical frame as the matching image; calibration is only published when its configured width and height match the received image. No default or placeholder intrinsics are used.
 - `/cmd_vel` and `/set_lamp` are created only after Agora RTM login succeeds.
 
 Example commands:

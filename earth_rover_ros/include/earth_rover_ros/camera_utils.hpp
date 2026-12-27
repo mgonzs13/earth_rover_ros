@@ -27,4 +27,14 @@ constexpr const char *camera_optical_frame_id(bool is_front) noexcept {
   return is_front ? "front_camera_optical_frame" : "rear_camera_optical_frame";
 }
 
+/**
+ * @brief Returns the CameraInfo topic for a rover camera.
+ *
+ * @param is_front True for the front camera, false for the rear camera.
+ * @return CameraInfo topic name matching the image topic namespace.
+ */
+constexpr const char *camera_info_topic_name(bool is_front) noexcept {
+  return is_front ? "camera/front/camera_info" : "camera/rear/camera_info";
+}
+
 } // namespace earth_rover_ros

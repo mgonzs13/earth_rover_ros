@@ -21,6 +21,8 @@ find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(ament_index_cpp REQUIRED)
+find_package(camera_calibration_parsers REQUIRED)
 find_package(earth_rover_msgs REQUIRED)
 
 # nodes
@@ -49,12 +51,15 @@ add_executable(earth_rover_media_node
   src/earth_rover_ros/earth_rover_media_node.cpp
   src/earth_rover_ros/video_frame_converter.cpp
   src/earth_rover_ros/audio_utils.cpp
+  src/earth_rover_ros/camera_info_utils.cpp
   src/earth_rover_media_main.cpp
 )
 target_link_libraries(earth_rover_media_node
   agora_rtc_sdk
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
+  ament_index_cpp::ament_index_cpp
+  camera_calibration_parsers::camera_calibration_parsers
   ${std_msgs_TARGETS}
   ${std_srvs_TARGETS}
   ${sensor_msgs_TARGETS}
@@ -93,6 +98,10 @@ install(DIRECTORY lib/
   DESTINATION lib/
 )
 
+install(DIRECTORY config
+  DESTINATION share/${PROJECT_NAME}
+)
+
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_video_frame_converter
@@ -106,6 +115,39 @@ if(BUILD_TESTING)
   ament_add_gtest(test_camera_utils
     test/test_camera_utils.cpp
   )
+
+  ament_add_gtest(test_camera_info_utils
+    test/test_camera_info_utils.cpp
+    src/earth_rover_ros/camera_info_utils.cpp
+  )
+  if(TARGET test_camera_info_utils)
+    target_link_libraries(test_camera_info_utils
+      camera_calibration_parsers::camera_calibration_parsers
+      ${sensor_msgs_TARGETS}
+    )
+  endif()
+
+  ament_add_gtest(test_earth_rover_media_node
+    test/test_earth_rover_media_node.cpp
+    src/earth_rover_ros/earth_rover_media_node.cpp
+    src/earth_rover_ros/video_frame_converter.cpp
+    src/earth_rover_ros/audio_utils.cpp
+    src/earth_rover_ros/camera_info_utils.cpp
+  )
+  if(TARGET test_earth_rover_media_node)
+    target_link_libraries(test_earth_rover_media_node
+      agora_rtc_sdk
+      rclcpp::rclcpp
+      rclcpp_lifecycle::rclcpp_lifecycle
+      ament_index_cpp::ament_index_cpp
+      camera_calibration_parsers::camera_calibration_parsers
+      ${std_msgs_TARGETS}
+      ${std_srvs_TARGETS}
+      ${sensor_msgs_TARGETS}
+      ${geometry_msgs_TARGETS}
+      ${earth_rover_msgs_TARGETS}
+    )
+  endif()
 
   ament_add_gtest(test_audio_utils
     test/test_audio_utils.cpp

@@ -18,6 +18,8 @@
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>tf2_ros</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>camera_calibration_parsers</depend>
   <depend>earth_rover_msgs</depend>
   <exec_depend>rclpy</exec_depend>
   <export>

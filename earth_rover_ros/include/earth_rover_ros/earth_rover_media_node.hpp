@@ -26,6 +26,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_lifecycle/lifecycle_node.hpp>
+#include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
 
 #include <earth_rover_msgs/msg/audio_chunk.hpp>
@@ -148,6 +149,14 @@ private:
   std::mutex image_mutex_;
   rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr front_image_pub_;
   rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr rear_image_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr
+      front_camera_info_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr
+      rear_camera_info_pub_;
+  sensor_msgs::msg::CameraInfo front_calibration_;
+  sensor_msgs::msg::CameraInfo rear_calibration_;
+  bool front_calibration_enabled_{false};
+  bool rear_calibration_enabled_{false};
 
   uint32_t audio_sample_rate_{48000};
   uint8_t audio_channels_{1};

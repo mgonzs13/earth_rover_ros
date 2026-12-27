@@ -15,9 +15,13 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <utility>
 
+#include <ament_index_cpp/get_package_share_directory.hpp>
+
 #include "agora_rtc_sdk/NGIAgoraRtcConnection.h"
+#include "earth_rover_ros/camera_info_utils.hpp"
 #include "earth_rover_ros/camera_utils.hpp"
 #include "earth_rover_ros/earth_rover_media_node.hpp"
 #include "earth_rover_ros/video_frame_converter.hpp"
@@ -28,6 +32,28 @@ constexpr const char *REAR_CAMERA_UID = "1001";
 
 bool uid_equals(agora::user_id_t uid, const char *expected) {
   return uid != nullptr && std::strcmp(uid, expected) == 0;
+}
+
+std::string camera_info_config_path(const char *filename) {
+  try {
+    const auto share_dir =
+        ament_index_cpp::get_package_share_directory("earth_rover_ros");
+    return (std::filesystem::path(share_dir) / "config" / filename).string();
+  } catch (const std::exception &) {
+    return "";
+  }
+}
+
+bool camera_info_file_exists(const std::string &path_or_url) {
+  std::string path = path_or_url;
+  if (path.rfind("file://", 0) == 0) {
+    path = path.substr(7);
+  }
+  if (path.empty()) {
+    return false;
+  }
+  std::error_code error;
+  return std::filesystem::is_regular_file(path, error) && !error;
 }
 
 agora::media::IAudioFrameObserverBase::AudioParams
@@ -53,6 +79,12 @@ EarthRoverMediaNode::EarthRoverMediaNode()
   this->declare_parameter<int64_t>("audio_sample_rate", 48000);
   this->declare_parameter<int64_t>("audio_channels", 1);
 
+  this->declare_parameter<std::string>(
+      "front_camera_info_url",
+      camera_info_config_path("front_camera.yaml"));
+  this->declare_parameter<std::string>(
+      "rear_camera_info_url", camera_info_config_path("rear_camera.yaml"));
+
   RCLCPP_INFO(this->get_logger(),
               "Earth Rover Media Node has been initialized.");
 }
@@ -77,6 +109,8 @@ void EarthRoverMediaNode::cleanup_agora_and_audio() {
     std::lock_guard<std::mutex> lock(this->image_mutex_);
     this->front_image_pub_.reset();
     this->rear_image_pub_.reset();
+    this->front_camera_info_pub_.reset();
+    this->rear_camera_info_pub_.reset();
   }
 
   {
@@ -131,6 +165,57 @@ EarthRoverMediaNode::on_configure(const rclcpp_lifecycle::State &) {
 
   this->audio_sample_rate_ = static_cast<uint32_t>(audio_sample_rate);
   this->audio_channels_ = static_cast<uint8_t>(audio_channels);
+
+  std::string front_camera_info_url;
+  std::string rear_camera_info_url;
+  this->get_parameter("front_camera_info_url", front_camera_info_url);
+  this->get_parameter("rear_camera_info_url", rear_camera_info_url);
+
+  {
+    std::lock_guard<std::mutex> lock(this->image_mutex_);
+    this->front_calibration_ = sensor_msgs::msg::CameraInfo();
+    this->rear_calibration_ = sensor_msgs::msg::CameraInfo();
+    this->front_calibration_enabled_ = false;
+    this->rear_calibration_enabled_ = false;
+  }
+
+  sensor_msgs::msg::CameraInfo front_calibration;
+  sensor_msgs::msg::CameraInfo rear_calibration;
+  const bool front_enabled = camera_info_file_exists(front_camera_info_url);
+  const bool rear_enabled = camera_info_file_exists(rear_camera_info_url);
+
+  if (!front_enabled) {
+    RCLCPP_INFO(get_logger(),
+                "Front camera calibration file not found (%s); CameraInfo "
+                "disabled",
+                front_camera_info_url.c_str());
+  } else if (!earth_rover_ros::load_camera_info_file(front_camera_info_url,
+                                                     front_calibration)) {
+    RCLCPP_ERROR(get_logger(), "Invalid front camera calibration file: %s",
+                 front_camera_info_url.c_str());
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+  if (!rear_enabled) {
+    RCLCPP_INFO(get_logger(),
+                "Rear camera calibration file not found (%s); CameraInfo "
+                "disabled",
+                rear_camera_info_url.c_str());
+  } else if (!earth_rover_ros::load_camera_info_file(rear_camera_info_url,
+                                                     rear_calibration)) {
+    RCLCPP_ERROR(get_logger(), "Invalid rear camera calibration file: %s",
+                 rear_camera_info_url.c_str());
+    return rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::
+        CallbackReturn::ERROR;
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(this->image_mutex_);
+    this->front_calibration_ = front_calibration;
+    this->rear_calibration_ = rear_calibration;
+    this->front_calibration_enabled_ = front_enabled;
+    this->rear_calibration_enabled_ = rear_enabled;
+  }
 
   RCLCPP_INFO(get_logger(), "[%s] Configured", this->get_name());
 
@@ -202,6 +287,16 @@ EarthRoverMediaNode::on_activate(const rclcpp_lifecycle::State &) {
         "camera/front/image_raw", 10);
     this->rear_image_pub_ = this->create_publisher<sensor_msgs::msg::Image>(
         "camera/rear/image_raw", 10);
+    if (this->front_calibration_enabled_) {
+      this->front_camera_info_pub_ =
+          this->create_publisher<sensor_msgs::msg::CameraInfo>(
+              earth_rover_ros::camera_info_topic_name(true), 10);
+    }
+    if (this->rear_calibration_enabled_) {
+      this->rear_camera_info_pub_ =
+          this->create_publisher<sensor_msgs::msg::CameraInfo>(
+              earth_rover_ros::camera_info_topic_name(false), 10);
+    }
   }
 
   {
@@ -243,6 +338,8 @@ EarthRoverMediaNode::on_activate(const rclcpp_lifecycle::State &) {
       std::lock_guard<std::mutex> lock(this->image_mutex_);
       this->front_image_pub_.reset();
       this->rear_image_pub_.reset();
+      this->front_camera_info_pub_.reset();
+      this->rear_camera_info_pub_.reset();
     }
     {
       std::lock_guard<std::mutex> lock(this->audio_mutex_);
@@ -266,6 +363,8 @@ EarthRoverMediaNode::on_activate(const rclcpp_lifecycle::State &) {
       std::lock_guard<std::mutex> lock(this->image_mutex_);
       this->front_image_pub_.reset();
       this->rear_image_pub_.reset();
+      this->front_camera_info_pub_.reset();
+      this->rear_camera_info_pub_.reset();
     }
     {
       std::lock_guard<std::mutex> lock(this->audio_mutex_);
@@ -350,9 +449,18 @@ void EarthRoverMediaNode::onFrame(const char *, agora::user_id_t remoteUid,
   }
 
   rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr publisher;
+  rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr info_publisher;
+  sensor_msgs::msg::CameraInfo calibration;
   {
     std::lock_guard<std::mutex> lock(this->image_mutex_);
     publisher = is_front ? this->front_image_pub_ : this->rear_image_pub_;
+    if (is_front && this->front_calibration_enabled_) {
+      info_publisher = this->front_camera_info_pub_;
+      calibration = this->front_calibration_;
+    } else if (!is_front && this->rear_calibration_enabled_) {
+      info_publisher = this->rear_camera_info_pub_;
+      calibration = this->rear_calibration_;
+    }
   }
   if (!publisher) {
     return;
@@ -367,11 +475,14 @@ void EarthRoverMediaNode::onFrame(const char *, agora::user_id_t remoteUid,
     return;
   }
 
-  sensor_msgs::msg::Image image;
   // Agora's receive timestamps are receiver-side clocks, not rover capture
   // time, so keep the local receipt time for decoded frames.
-  image.header.stamp = this->now();
-  image.header.frame_id = earth_rover_ros::camera_optical_frame_id(is_front);
+  const auto stamp = this->now();
+  const char *frame_id = earth_rover_ros::camera_optical_frame_id(is_front);
+
+  sensor_msgs::msg::Image image;
+  image.header.stamp = stamp;
+  image.header.frame_id = frame_id;
   image.width = static_cast<uint32_t>(rgb.width);
   image.height = static_cast<uint32_t>(rgb.height);
   image.encoding = "rgb8";
@@ -379,6 +490,21 @@ void EarthRoverMediaNode::onFrame(const char *, agora::user_id_t remoteUid,
   image.step = static_cast<uint32_t>(rgb.width * 3);
   image.data = std::move(rgb.data);
   publisher->publish(image);
+
+  if (info_publisher) {
+    sensor_msgs::msg::CameraInfo info;
+    if (earth_rover_ros::prepare_camera_info(calibration, stamp, frame_id,
+                                             image.width, image.height, info)) {
+      info_publisher->publish(info);
+    } else {
+      RCLCPP_WARN_THROTTLE(
+          this->get_logger(), *this->get_clock(), 5000,
+          "Camera calibration size (%ux%u) does not match %s image size "
+          "(%ux%u); not publishing CameraInfo",
+          calibration.width, calibration.height, frame_id, image.width,
+          image.height);
+    }
+  }
 }
 
 bool EarthRoverMediaNode::onPlaybackAudioFrameBeforeMixing(

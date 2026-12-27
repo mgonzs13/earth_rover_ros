@@ -26,3 +26,10 @@ TEST(CameraUtils, RearCameraUsesOpticalFrame) {
   EXPECT_STREQ(earth_rover_ros::camera_optical_frame_id(false),
                "rear_camera_optical_frame");
 }
+
+TEST(CameraUtils, CameraInfoTopicsMatchCameraNamespaces) {
+  EXPECT_STREQ(earth_rover_ros::camera_info_topic_name(true),
+               "camera/front/camera_info");
+  EXPECT_STREQ(earth_rover_ros::camera_info_topic_name(false),
+               "camera/rear/camera_info");
+}
