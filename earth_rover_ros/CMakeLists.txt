@@ -83,6 +83,12 @@ install(TARGETS
   DESTINATION lib/${PROJECT_NAME}
 )
 
+install(PROGRAMS
+  scripts/publish_computer_mic.py
+  scripts/play_robot_mic.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 install(DIRECTORY lib/
   DESTINATION lib/
 )
@@ -96,6 +102,10 @@ if(BUILD_TESTING)
   if(TARGET test_video_frame_converter)
     target_link_libraries(test_video_frame_converter agora_rtc_sdk)
   endif()
+
+  ament_add_gtest(test_camera_utils
+    test/test_camera_utils.cpp
+  )
 
   ament_add_gtest(test_audio_utils
     test/test_audio_utils.cpp

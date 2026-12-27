@@ -32,8 +32,8 @@ The launch starts `robot_state_publisher`, `joint_state_publisher`, `earth_rover
 
 - `/cmd_vel` (`geometry_msgs/msg/Twist`): subscribed by `earth_rover_node`; commands time out and stop the rover after 0.5 s without input (`cmd_vel_timeout`).
 - `/set_lamp` (`std_srvs/srv/SetBool`): service provided by `earth_rover_node` to turn the lamp on or off.
-- `/battery`, `/imu`, `/mag`, `/gps`, `/rpms`, `/data`: telemetry published by `earth_rover_node`.
-- `/camera/front/image_raw`, `/camera/rear/image_raw`: camera images published by `earth_rover_media_node`.
+- `/battery`, `/imu`, `/mag`, `/gps`, `/rpms`, `/data`: telemetry published by `earth_rover_node`. Header timestamps use the rover capture timestamp when present: per-sample timestamps for IMU, magnetometer and RPM records, and the packet timestamp for battery, GPS and `Data`. Local receive time is used only when the rover value is missing or invalid.
+- `/camera/front/image_raw`, `/camera/rear/image_raw`: camera images published by `earth_rover_media_node` in `front_camera_optical_frame` and `rear_camera_optical_frame` (z forward, x right, y down). These carry local receipt time because the Agora RTC receive path does not expose rover capture timestamps.
 - `/cmd_vel` and `/set_lamp` are created only after Agora RTM login succeeds.
 
 Example commands:
@@ -73,3 +73,27 @@ Microphone audio format can be configured with node parameters:
 
 - `audio_sample_rate` (default `48000`)
 - `audio_channels` (default `1`)
+
+### Audio bridge scripts
+
+With `earth_rover_media_node` running, two helper scripts bridge the computer's
+audio devices to the ROS audio topics. They require the `alsa-utils` commands
+`arecord` and `aplay`; list devices with `arecord -l` and `aplay -l`.
+
+Send the computer microphone to the rover speaker:
+
+```bash
+ros2 run earth_rover_ros publish_computer_mic.py
+ros2 run earth_rover_ros publish_computer_mic.py --device plughw:1,0
+```
+
+Play the rover microphone on the computer speakers:
+
+```bash
+ros2 run earth_rover_ros play_robot_mic.py
+ros2 run earth_rover_ros play_robot_mic.py --device plughw:1,0
+```
+
+Both scripts accept `--topic` to override the default `/audio/speaker` or
+`/audio/mic` topic. `publish_computer_mic.py` also accepts `--sample-rate`
+(default `48000`) and `--channels` (default `1`).

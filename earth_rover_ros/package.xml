@@ -19,6 +19,7 @@
   <depend>nav_msgs</depend>
   <depend>tf2_ros</depend>
   <depend>earth_rover_msgs</depend>
+  <exec_depend>rclpy</exec_depend>
   <export>
     <build_type>ament_cmake</build_type>
   </export>
