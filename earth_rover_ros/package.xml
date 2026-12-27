@@ -5,7 +5,7 @@
   <version>0.0.0</version>
   <description>ROS 2 package Earth Rover Mini</description>
   <maintainer email="mgons@unileon.es">miguel</maintainer>
-  <license>GPL-3</license>
+  <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
