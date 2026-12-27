@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "agora_rtc_sdk/NGIAgoraRtcConnection.h"
+#include "earth_rover_ros/camera_utils.hpp"
 #include "earth_rover_ros/earth_rover_media_node.hpp"
 #include "earth_rover_ros/video_frame_converter.hpp"
 
@@ -367,8 +368,10 @@ void EarthRoverMediaNode::onFrame(const char *, agora::user_id_t remoteUid,
   }
 
   sensor_msgs::msg::Image image;
+  // Agora's receive timestamps are receiver-side clocks, not rover capture
+  // time, so keep the local receipt time for decoded frames.
   image.header.stamp = this->now();
-  image.header.frame_id = is_front ? "front_camera_link" : "rear_camera_link";
+  image.header.frame_id = earth_rover_ros::camera_optical_frame_id(is_front);
   image.width = static_cast<uint32_t>(rgb.width);
   image.height = static_cast<uint32_t>(rgb.height);
   image.encoding = "rgb8";

@@ -128,6 +128,14 @@
         <child link="front_camera_link"/>
         <origin xyz="0.096733 -0.000030 0.142958" rpy="0 0 0"/>
     </joint>
+    <!-- Optical convention: z forward, x right, y down. -->
+    <link name="front_camera_optical_frame"/>
+    <joint name="front_camera_optical_joint" type="fixed">
+        <parent link="front_camera_link"/>
+        <child link="front_camera_optical_frame"/>
+        <origin xyz="0 0 0"
+                rpy="${-math_pi_over_2} 0 ${-math_pi_over_2}"/>
+    </joint>
 
     <link name="rear_camera_link">
         <visual>
@@ -142,6 +150,13 @@
         <parent link="base_link"/>
         <child link="rear_camera_link"/>
         <origin xyz="-0.119146 0.000158 0.142957" rpy="0 0 ${math_pi}"/>
+    </joint>
+    <link name="rear_camera_optical_frame"/>
+    <joint name="rear_camera_optical_joint" type="fixed">
+        <parent link="rear_camera_link"/>
+        <child link="rear_camera_optical_frame"/>
+        <origin xyz="0 0 0"
+                rpy="${-math_pi_over_2} 0 ${-math_pi_over_2}"/>
     </joint>
 
     <!-- IMU on the main PCB. -->
