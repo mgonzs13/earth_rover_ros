@@ -16,15 +16,45 @@
 #include "earth_rover_ros/telemetry_utils.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <utility>
 
 namespace earth_rover_ros {
 namespace {
 
-bool parse_axis_record(const nlohmann::json &record,
-                       std::array<float, 3> &axes, double &timestamp,
-                       bool &has_timestamp) {
+bool valid_capture_timestamp(const nlohmann::json &value, double &timestamp) {
+  if (!value.is_number()) {
+    return false;
+  }
+  timestamp = value.get<double>();
+  return std::isfinite(timestamp) && timestamp > 0.0;
+}
+
+} // namespace
+
+double packet_capture_timestamp(const nlohmann::json &packet) {
+  double timestamp = 0.0;
+  if (!packet.is_object() || !packet.contains("timestamp") ||
+      !valid_capture_timestamp(packet["timestamp"], timestamp)) {
+    return 0.0;
+  }
+  return timestamp;
+}
+
+double record_capture_timestamp(const nlohmann::json &record) {
+  double timestamp = 0.0;
+  if (!record.is_array() || record.size() < 4 ||
+      !valid_capture_timestamp(record.back(), timestamp)) {
+    return 0.0;
+  }
+  return timestamp;
+}
+
+namespace {
+
+bool parse_axis_record(const nlohmann::json &record, std::array<float, 3> &axes,
+                       double &timestamp, bool &has_timestamp) {
   if (!record.is_array() || record.size() < 2) {
     return false;
   }

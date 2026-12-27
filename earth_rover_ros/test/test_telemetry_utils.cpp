@@ -20,8 +20,10 @@
 namespace {
 
 using earth_rover_ros::ImuSample;
+using earth_rover_ros::packet_capture_timestamp;
 using earth_rover_ros::parse_imu_samples;
 using earth_rover_ros::parse_rpm_samples;
+using earth_rover_ros::record_capture_timestamp;
 using earth_rover_ros::RpmSample;
 
 TEST(TelemetryUtils, ParsesAllImuSamplesFromPacket) {
@@ -88,6 +90,32 @@ TEST(TelemetryUtils, HandlesRpmRecordsWithoutTimestamp) {
   ASSERT_EQ(samples.size(), 1u);
   EXPECT_EQ(samples[0].rpms.size(), 4u);
   EXPECT_DOUBLE_EQ(samples[0].timestamp, 0.0);
+}
+
+TEST(TelemetryUtils, ParsesPacketCaptureTimestamp) {
+  const nlohmann::json packet = {{"timestamp", 1724189733.208559}};
+
+  EXPECT_DOUBLE_EQ(packet_capture_timestamp(packet), 1724189733.208559);
+}
+
+TEST(TelemetryUtils, RejectsMissingOrInvalidPacketTimestamp) {
+  EXPECT_EQ(packet_capture_timestamp(nlohmann::json::object()), 0.0);
+  EXPECT_EQ(packet_capture_timestamp({{"timestamp", "not-a-number"}}), 0.0);
+  EXPECT_EQ(packet_capture_timestamp({{"timestamp", 0.0}}), 0.0);
+  EXPECT_EQ(packet_capture_timestamp({{"timestamp", -1.0}}), 0.0);
+}
+
+TEST(TelemetryUtils, ParsesTrailingRecordTimestamp) {
+  const nlohmann::json record = {-1002, 967, 12, 1725434621.194};
+
+  EXPECT_DOUBLE_EQ(record_capture_timestamp(record), 1725434621.194);
+}
+
+TEST(TelemetryUtils, RejectsRecordWithoutValidTimestamp) {
+  EXPECT_EQ(record_capture_timestamp({-1002, 967, 12}), 0.0);
+  EXPECT_EQ(record_capture_timestamp({-1002, 967, 12, "bad"}), 0.0);
+  EXPECT_EQ(record_capture_timestamp({-1002, 967, 12, 0.0}), 0.0);
+  EXPECT_EQ(record_capture_timestamp(nlohmann::json::object()), 0.0);
 }
 
 TEST(TelemetryUtils, RejectsInvalidPayloads) {

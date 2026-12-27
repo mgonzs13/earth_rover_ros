@@ -575,7 +575,9 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
 
   try {
     nlohmann::json json_obj = nlohmann::json::parse(event.message);
-    auto stamp = this->now();
+    const auto received_stamp = this->now();
+    const auto stamp = sample_stamp_to_ros_time(
+        earth_rover_ros::packet_capture_timestamp(json_obj), received_stamp);
 
     // Publish battery
     if (json_obj.contains("battery") && json_obj.contains("voltage") &&
@@ -637,10 +639,11 @@ void EarthRoverNode::onMessageEvent(const MessageEvent &event) {
     if (json_obj.contains("mags") && json_obj["mags"].is_array() &&
         !json_obj["mags"].empty()) {
       sensor_msgs::msg::MagneticField mag_msg;
-      mag_msg.header.stamp = stamp;
       mag_msg.header.frame_id = "imu_link";
 
       const auto &last_mag = json_obj["mags"].back();
+      mag_msg.header.stamp = sample_stamp_to_ros_time(
+          earth_rover_ros::record_capture_timestamp(last_mag), stamp);
 
       mag_msg.magnetic_field.x =
           last_mag[0].get<float>() / this->lsb_per_gauss_ / GAUS_PER_TESLA;
