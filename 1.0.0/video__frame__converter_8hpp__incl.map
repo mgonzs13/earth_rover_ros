@@ -1,0 +1,9 @@
+<map id="earth_rover_ros/include/earth_rover_ros/video_frame_converter.hpp" name="earth_rover_ros/include/earth_rover_ros/video_frame_converter.hpp">
+<area shape="rect" id="Node000001" title=" " alt="" coords="40,5,196,61"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="5,116,66,142"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="96,63,58,107,54,103,92,60"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="90,116,147,142"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="121,62,121,101,116,101,116,62"/>
+<area shape="rect" id="Node000004" title=" " alt="" coords="171,109,348,150"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="161,59,219,98,216,102,158,64"/>
+</map>

@@ -1,0 +1,11 @@
+<map id="EarthRoverMediaNode" name="EarthRoverMediaNode">
+<area shape="rect" id="Node000001" title=" " alt="" coords="268,92,419,118"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="13,5,212,31"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="195,33,221,41,275,65,321,89,318,94,273,70,219,46,194,38"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="19,55,206,96"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="222,87,267,93,267,98,222,92"/>
+<area shape="rect" id="Node000004" title=" " alt="" coords="5,120,220,146"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="235,115,267,111,267,117,236,121"/>
+<area shape="rect" id="Node000005" title=" " alt="" coords="25,170,200,210"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="201,162,219,156,313,116,315,121,221,161,202,167"/>
+</map>

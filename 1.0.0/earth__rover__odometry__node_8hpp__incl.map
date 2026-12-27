@@ -1,0 +1,20 @@
+<map id="earth_rover_ros/include/earth_rover_ros/earth_rover_odometry_node.hpp" name="earth_rover_ros/include/earth_rover_ros/earth_rover_odometry_node.hpp">
+<area shape="rect" id="Node000001" title=" " alt="" coords="290,5,466,61"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="5,116,73,142"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="290,56,191,80,85,112,81,113,79,108,84,106,190,75,289,51"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="96,116,150,142"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="299,64,169,111,165,113,163,108,167,107,297,59"/>
+<area shape="rect" id="Node000004" title=" " alt="" coords="602,198,660,223"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="290,63,251,80,220,101,210,112,206,123,207,135,214,148,240,166,278,180,327,191,382,198,494,206,587,207,587,212,494,211,381,203,326,196,277,185,237,171,210,151,201,137,200,122,206,109,216,97,248,75,288,58"/>
+<area shape="rect" id="Node000005" title=" " alt="" coords="225,116,344,142"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="353,63,308,108,305,104,349,60"/>
+<area shape="rect" id="Node000006" title=" " alt="" coords="368,116,574,142"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="407,60,451,104,447,108,403,63"/>
+<area shape="rect" id="Node000007" title=" " alt="" coords="598,109,752,150"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="464,59,599,101,598,107,463,64"/>
+<area shape="rect" id="Node000008" title=" " alt="" coords="777,116,968,142"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="467,49,794,110,793,116,466,54"/>
+<area shape="rect" id="Node000009" href="$odometry__utils_8hpp.html" title=" " alt="" coords="992,109,1160,150"/>
+<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="467,41,694,67,977,106,976,111,693,72,466,46"/>
+<area shape="poly" id="edge9_Node000009_Node000004" title=" " alt="" coords="992,150,981,152,676,205,675,199,980,147,991,145"/>
+</map>

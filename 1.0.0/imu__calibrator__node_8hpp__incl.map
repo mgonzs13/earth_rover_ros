@@ -1,0 +1,7 @@
+<map id="earth_rover_localization/include/earth_rover_localization/imu_calibrator_node.hpp" name="earth_rover_localization/include/earth_rover_localization/imu_calibrator_node.hpp">
+<area shape="rect" id="Node000001" title=" " alt="" coords="47,5,254,61"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="5,109,125,135"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="126,63,89,100,86,96,122,59"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="148,109,326,135"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="179,59,216,96,212,100,175,63"/>
+</map>
