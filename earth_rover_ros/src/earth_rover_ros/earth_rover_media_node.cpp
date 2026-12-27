@@ -424,6 +424,8 @@ EarthRoverMediaNode::on_shutdown(const rclcpp_lifecycle::State &) {
 bool EarthRoverMediaNode::onEncodedVideoFrameReceived(
     agora::rtc::uid_t uid, const uint8_t *imageBuffer, size_t length,
     const agora::rtc::EncodedVideoFrameInfo &videoEncodedFrameInfo) {
+  (void)imageBuffer;
+  (void)videoEncodedFrameInfo;
 
   RCLCPP_INFO(this->get_logger(),
               "Received encoded video frame from UID: %u, Length: %zu", uid,
