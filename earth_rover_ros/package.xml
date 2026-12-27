@@ -22,6 +22,7 @@
   <depend>ament_index_cpp</depend>
   <depend>camera_calibration_parsers</depend>
   <depend>earth_rover_msgs</depend>
+  <depend>nlohmann_json_vendor</depend>
   <exec_depend>rclpy</exec_depend>
   <export>
     <build_type>ament_cmake</build_type>
